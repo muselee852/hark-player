@@ -26,11 +26,14 @@
 
         <activity
             android:name=".player.PlayerActivity"
-            android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:screenOrientation="sensorLandscape"
-            android:supportsPictureInPicture="true"
-            android:launchMode="singleTask">
+            android:exported="false" />
+        <activity
+            android:name=".player.MpvPlayerActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:screenOrientation="sensorLandscape">
             <!-- Lets other apps (file manager, browser) open videos with this player. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -47,7 +50,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />
-                <data android:mimeType="application/x-mpegURL" />
+                <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
             </intent-filter>
         </activity>

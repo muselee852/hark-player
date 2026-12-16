@@ -11,9 +11,20 @@ object PlayerLauncher {
     const val EXTRA_LIVE = "live"
     const val EXTRA_NAME = "name"
 
-    fun playlist(context: Context, name: String, titles: List<String>, urls: List<String>, index: Int) {
+    /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
+    fun prefersMpv(url: String): Boolean {
+        val lower = url.lowercase()
+        if (lower.startsWith("content://") || lower.startsWith("file://") || lower.startsWith("/")) return true
+        val path = lower.substringBefore('?')
+        return listOf(".mkv", ".m2ts", ".mts", ".iso", ".avi", ".wmv", ".rmvb", ".vob").any { path.endsWith(it) }
+    }
+
+    fun playlist(
+        context: Context, name: String, titles: List<String>, urls: List<String>, index: Int,
+        mpv: Boolean = urls.getOrNull(index)?.let(::prefersMpv) == true,
+    ) {
         context.startActivity(
-            Intent(context, PlayerActivity::class.java)
+            Intent(context, if (mpv) MpvPlayerActivity::class.java else PlayerActivity::class.java)
                 .putExtra(EXTRA_NAME, name)
                 .putExtra(EXTRA_TITLES, titles.toTypedArray())
                 .putExtra(EXTRA_URLS, urls.toTypedArray())

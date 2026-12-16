@@ -1,0 +1,39 @@
+package com.muselee.harkplayer.player
+
+/** mpv settings tuned for high-bitrate 4K / Blu-ray remux playback on phones. Pure Kotlin so it is unit-tested. */
+object MpvOptions {
+    const val VO = "gpu"
+    private val speeds = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
+
+    fun base(configDir: String): List<Pair<String, String>> = listOf(
+        "config" to "no",
+        "config-dir" to configDir,
+        "vo" to VO,
+        "gpu-context" to "android",
+        "opengl-es" to "yes",
+        // Hardware decoding through MediaCodec; copy-back keeps subtitles/OSD working. Falls back to FFmpeg software.
+        "hwdec" to "mediacodec-copy,mediacodec,auto-copy",
+        "hwdec-codecs" to "h264,hevc,av1,vp9,vp8,mpeg2video,mpeg4,vc1",
+        "ao" to "audiotrack,opensles",
+        "audio-channels" to "auto",
+        // Large demuxer cache so 60-100 Mbps remuxes read ahead smoothly.
+        "cache" to "yes",
+        "demuxer-max-bytes" to "512MiB",
+        "demuxer-max-back-bytes" to "64MiB",
+        "demuxer-readahead-secs" to "30",
+        "video-sync" to "audio",
+        "framedrop" to "vo",
+        "tls-verify" to "no",
+        "user-agent" to "Mozilla/5.0 HarkPlayer",
+        "sub-auto" to "fuzzy",
+        "slang" to "chi,chs,zh,zho,cht,eng",
+        "alang" to "chi,zh,zho,eng",
+        "keep-open" to "no",
+        "save-position-on-quit" to "no",
+    )
+
+    fun nextSpeed(current: Double): Double {
+        val i = speeds.indexOfFirst { kotlin.math.abs(it - current) < 0.01 }
+        return speeds[(i + 1).mod(speeds.size)]
+    }
+}

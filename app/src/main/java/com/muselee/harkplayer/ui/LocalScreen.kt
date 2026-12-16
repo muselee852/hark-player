@@ -21,7 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.muselee.harkplayer.player.PlayerActivity
+import com.muselee.harkplayer.player.MpvPlayerActivity
 import com.muselee.harkplayer.player.PlayerLauncher
 
 @Composable
@@ -31,7 +31,7 @@ fun LocalScreen(modifier: Modifier) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             context.startActivity(
-                Intent(context, PlayerActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Intent(context, MpvPlayerActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         }
     }
@@ -40,7 +40,7 @@ fun LocalScreen(modifier: Modifier) {
         Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) {
             Text("选择手机里的视频文件")
         }
-        Text("支持 MKV / MP4 / TS / HEVC / AV1 / 4K HDR，也可以在文件管理器里用“Hark影视”打开。",
+        Text("本地视频用 mpv 内核：原盘 Remux（MKV / M2TS）、HEVC 10bit、4K HDR、TrueHD / DTS-HD、PGS 字幕。也可以在文件管理器里用“Hark影视”打开。",
             style = MaterialTheme.typography.bodySmall)
 
         Text("网络地址", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))

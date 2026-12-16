@@ -1,6 +1,7 @@
 package com.muselee.harkplayer.player
 
 import android.annotation.SuppressLint
+import androidx.annotation.OptIn
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -53,7 +54,7 @@ import androidx.media3.ui.PlayerView
 import com.muselee.harkplayer.data.Http
 import com.muselee.harkplayer.ui.theme.AppTheme
 
-@UnstableApi
+@OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
@@ -245,6 +246,7 @@ class PlayerActivity : ComponentActivity() {
                         Text(resizeLabel(resizeMode), color = Color.White)
                     }
                     TextButton(onClick = { showInfo = !showInfo }) { Text("信息", color = Color.White) }
+                    TextButton(onClick = { switchToMpv() }) { Text("换mpv", color = Color.White) }
                 }
             }
             if (showInfo) {
@@ -262,6 +264,15 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Re-open the same playlist and position in the mpv core. */
+    private fun switchToMpv() {
+        val exo = player ?: return
+        val urls = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).localConfiguration?.uri.toString() }
+        val titles = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaMetadata.title?.toString().orEmpty() }
+        PlayerLauncher.playlist(this, title, titles, urls, exo.currentMediaItemIndex, mpv = true)
+        finish()
     }
 
     private fun nextResize(mode: Int) = when (mode) {
