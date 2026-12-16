@@ -44,3 +44,14 @@ class QuarkShareTest {
         assertEquals("4.9 GB", QuarkShare.formatSize(5262588385L))
     }
 }
+
+class QuarkVideoPreviewTest {
+    @Test
+    fun prefersOriginalThenM3u8() {
+        val body = """{"code":0,"data":{"video_list":[{"video_info":{"url":"https://v.quark.cn/a.m3u8"}},
+            {"video_info":{"url":"https://dl-c-zb.drive.quark.cn/x"}}]}}"""
+        assertEquals("https://dl-c-zb.drive.quark.cn/x", QuarkShare.pickVideoPreview(body))
+        assertEquals("https://v.quark.cn/a.m3u8",
+            QuarkShare.pickVideoPreview("""{"code":0,"data":{"u":"https://v.quark.cn/a.m3u8","n":"x"}}"""))
+    }
+}

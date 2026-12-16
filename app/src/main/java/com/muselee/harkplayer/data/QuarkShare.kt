@@ -111,10 +111,31 @@ object QuarkShare {
         all.sortedWith(compareByDescending<QuarkFile> { it.isDir }.thenBy { it.name })
     }
 
+    /** ① rich_text/preview (original file, Range-capable) ② video/preview (transcoded stream) as fallback. */
     suspend fun playUrl(session: Session, file: QuarkFile): String = withContext(Dispatchers.IO) {
-        parsePreview(request("$API/share/sharepage/rich_text/preview", mapOf(
-            "pwd_id" to session.link.pwdId, "stoken" to session.stoken, "fid" to file.fid, "fid_token" to file.fidToken,
-        )))
+        val q = mapOf("pwd_id" to session.link.pwdId, "stoken" to session.stoken, "fid" to file.fid, "fid_token" to file.fidToken)
+        runCatching { parsePreview(request("$API/share/sharepage/rich_text/preview", q)) }.getOrElse { first ->
+            runCatching {
+                pickVideoPreview(request("$API/share/sharepage/video/preview",
+                    q + mapOf("resolution" to "low,normal,high,super,2k,4k", "supports" to "fmp4,m3u8,dolby_vision")))
+            }.getOrElse { throw first }
+        }
+    }
+
+    /** Collects every http url in the response; prefers an original-file link, then an m3u8. */
+    fun pickVideoPreview(body: String): String {
+        val urls = mutableListOf<String>()
+        fun walk(e: kotlinx.serialization.json.JsonElement) {
+            when (e) {
+                is kotlinx.serialization.json.JsonPrimitive -> e.contentOrNull?.takeIf { e.isString && it.startsWith("http") }?.let(urls::add)
+                is kotlinx.serialization.json.JsonArray -> e.forEach(::walk)
+                is JsonObject -> e.values.forEach(::walk)
+            }
+        }
+        walk(data(body))
+        return urls.firstOrNull { ("drive.quark.cn" in it || "dl-c-" in it) && ".m3u8" !in it.lowercase() }
+            ?: urls.firstOrNull { ".m3u8" in it.lowercase() }
+            ?: throw SubscriptionException("没拿到播放地址")
     }
 
     fun formatSize(bytes: Long): String = when {
