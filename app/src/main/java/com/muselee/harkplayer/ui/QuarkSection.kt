@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.muselee.harkplayer.data.QuarkFile
 import com.muselee.harkplayer.data.QuarkShare
 import com.muselee.harkplayer.player.PlayerLauncher
+import com.muselee.harkplayer.player.ParallelProxy
+import com.muselee.harkplayer.data.Http
 import kotlinx.coroutines.launch
 
 /** Paste a Quark share link, browse it anonymously and play a video with mpv. */
@@ -56,7 +58,7 @@ fun QuarkSection() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("夸克分享", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        Text("夸克分享（16 线程 × 8MB 加速）", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         OutlinedTextField(value = text, onValueChange = { text = it }, maxLines = 3,
             placeholder = { Text("粘贴夸克分享链接（可带提取码）") }, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -88,8 +90,10 @@ fun QuarkSection() {
                     else run {
                         val s = session ?: return@run
                         val url = QuarkShare.playUrl(s, f)
-                        PlayerLauncher.playlist(context, "", listOf(f.name), listOf(url), 0, mpv = true,
-                            referer = QuarkShare.REFERER)
+                        // 16 parallel connections x 8 MB chunks through a local proxy (guest links throttle per connection).
+                        val local = ParallelProxy.get(Http.client).register(url,
+                            mapOf("User-Agent" to QuarkShare.USER_AGENT, "Referer" to QuarkShare.REFERER))
+                        PlayerLauncher.playlist(context, "", listOf(f.name), listOf(local), 0, mpv = true)
                     }
                 }.padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
