@@ -56,6 +56,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
     private var titles: List<String> = emptyList()
     private var index = 0
     private var name = ""
+    private var referer = ""
 
     private var position by mutableDoubleStateOf(0.0)
     private var duration by mutableDoubleStateOf(0.0)
@@ -94,6 +95,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
             titles = intent.getStringArrayExtra(PlayerLauncher.EXTRA_TITLES)?.toList().orEmpty()
             index = intent.getIntExtra(PlayerLauncher.EXTRA_INDEX, 0).coerceIn(0, list.lastIndex)
             name = intent.getStringExtra(PlayerLauncher.EXTRA_NAME).orEmpty()
+            referer = intent.getStringExtra(PlayerLauncher.EXTRA_REFERER).orEmpty()
         }
     }
 
@@ -118,6 +120,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
         index = i
         error = null
         title = listOf(name, titles.getOrNull(i).orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        mpv.setPropertyString("referrer", referer)
         mpv.command(arrayOf("loadfile", toMpvPath(urls[i])))
     }
 

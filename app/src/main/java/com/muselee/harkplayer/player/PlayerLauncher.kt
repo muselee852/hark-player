@@ -10,6 +10,7 @@ object PlayerLauncher {
     const val EXTRA_INDEX = "index"
     const val EXTRA_LIVE = "live"
     const val EXTRA_NAME = "name"
+    const val EXTRA_REFERER = "referer"
 
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
@@ -22,6 +23,7 @@ object PlayerLauncher {
     fun playlist(
         context: Context, name: String, titles: List<String>, urls: List<String>, index: Int,
         mpv: Boolean = urls.getOrNull(index)?.let(::prefersMpv) == true,
+        referer: String? = null,
     ) {
         context.startActivity(
             Intent(context, if (mpv) MpvPlayerActivity::class.java else PlayerActivity::class.java)
@@ -29,6 +31,7 @@ object PlayerLauncher {
                 .putExtra(EXTRA_TITLES, titles.toTypedArray())
                 .putExtra(EXTRA_URLS, urls.toTypedArray())
                 .putExtra(EXTRA_INDEX, index)
+                .putExtra(EXTRA_REFERER, referer)
         )
     }
 

@@ -24,7 +24,7 @@ object MpvOptions {
         "video-sync" to "audio",
         "framedrop" to "vo",
         "tls-verify" to "no",
-        "user-agent" to "Mozilla/5.0 HarkPlayer",
+        "user-agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
         "sub-auto" to "fuzzy",
         "slang" to "chi,chs,zh,zho,cht,eng",
         "alang" to "chi,zh,zho,eng",

@@ -1,0 +1,106 @@
+package com.muselee.harkplayer.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.muselee.harkplayer.data.QuarkFile
+import com.muselee.harkplayer.data.QuarkShare
+import com.muselee.harkplayer.player.PlayerLauncher
+import kotlinx.coroutines.launch
+
+/** Paste a Quark share link, browse it anonymously and play a video with mpv. */
+@Composable
+fun QuarkSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var session by remember { mutableStateOf<QuarkShare.Session?>(null) }
+    val path = remember { mutableStateListOf<Pair<String, String>>() } // fid to name
+    var files by remember { mutableStateOf<List<QuarkFile>>(emptyList()) }
+
+    fun run(block: suspend () -> Unit) {
+        scope.launch {
+            busy = true; error = null
+            runCatching { block() }.onFailure { error = it.message ?: "网络错误" }
+            busy = false
+        }
+    }
+
+    fun openDir(fid: String, name: String) = run {
+        val s = session ?: return@run
+        files = QuarkShare.list(s, fid)
+        path += fid to name
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("夸克分享", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        OutlinedTextField(value = text, onValueChange = { text = it }, maxLines = 3,
+            placeholder = { Text("粘贴夸克分享链接（可带提取码）") }, modifier = Modifier.fillMaxWidth())
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            val link = QuarkShare.parseLink(text)
+            if (link == null) { error = "没识别到 pan.quark.cn/s/ 链接"; return@Button }
+            run {
+                val s = QuarkShare.open(link)
+                session = s
+                path.clear()
+                files = QuarkShare.list(s, "0")
+                path += "0" to "根目录"
+            }
+        }) { Text("解析") }
+
+        if (busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        if (path.size > 1) {
+            TextButton(onClick = {
+                path.removeAt(path.lastIndex)
+                val (fid, name) = path.removeAt(path.lastIndex)
+                openDir(fid, name)
+            }) { Text("← 返回上级（${path[path.lastIndex - 1].second}）") }
+        }
+        files.filter { it.isDir || it.isVideo }.forEach { f ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                    if (f.isDir) openDir(f.fid, f.name)
+                    else run {
+                        val s = session ?: return@run
+                        val url = QuarkShare.playUrl(s, f)
+                        PlayerLauncher.playlist(context, "", listOf(f.name), listOf(url), 0, mpv = true,
+                            referer = QuarkShare.REFERER)
+                    }
+                }.padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(if (f.isDir) "📁" else "▶")
+                Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (!f.isDir) Text(QuarkShare.formatSize(f.size), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (session != null && files.none { it.isDir || it.isVideo } && !busy && error == null) {
+            Text("这个目录里没有视频", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,7 +37,7 @@ fun LocalScreen(modifier: Modifier) {
             )
         }
     }
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("本地视频", style = MaterialTheme.typography.titleMedium)
         Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) {
             Text("选择手机里的视频文件")
@@ -48,5 +50,7 @@ fun LocalScreen(modifier: Modifier) {
             placeholder = { Text("m3u8 / mp4 / rtsp 链接") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = { if (url.isNotBlank()) PlayerLauncher.playlist(context, "", listOf("网络视频"), listOf(url.trim()), 0) },
             modifier = Modifier.fillMaxWidth()) { Text("播放") }
+
+        QuarkSection()
     }
 }
