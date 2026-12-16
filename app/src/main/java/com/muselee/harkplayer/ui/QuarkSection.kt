@@ -30,6 +30,9 @@ import com.muselee.harkplayer.player.PlayerLauncher
 import com.muselee.harkplayer.player.ParallelProxy
 import com.muselee.harkplayer.data.Http
 import kotlinx.coroutines.launch
+import androidx.compose.material3.OutlinedButton
+import com.muselee.harkplayer.download.DownloadCenter
+import com.muselee.harkplayer.download.Sources
 
 /** Paste a Quark share link, browse it anonymously and play a video with mpv. */
 @Composable
@@ -58,7 +61,7 @@ fun QuarkSection() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("夸克分享（16 线程 × 8MB 加速）", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        Text("夸克分享（16 线程 × 8MB 加速，边看边缓存）", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         OutlinedTextField(value = text, onValueChange = { text = it }, maxLines = 3,
             placeholder = { Text("粘贴夸克分享链接（可带提取码）") }, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -83,6 +86,14 @@ fun QuarkSection() {
                 openDir(fid, name)
             }) { Text("← 返回上级（${path[path.lastIndex - 1].second}）") }
         }
+        val videos = files.filter { it.isVideo }
+        if (videos.size > 1) {
+            OutlinedButton(onClick = {
+                val s = session ?: return@OutlinedButton
+                DownloadCenter.enqueueAll(context, videos.map { it.name to Sources.quark(s, it) })
+                toast(context, "已加入 ${videos.size} 个下载")
+            }, modifier = Modifier.fillMaxWidth()) { Text("一键下载本目录 ${videos.size} 个视频") }
+        }
         files.filter { it.isDir || it.isVideo }.forEach { f ->
             Row(
                 Modifier.fillMaxWidth().clickable(enabled = !busy) {
@@ -92,7 +103,8 @@ fun QuarkSection() {
                         val url = QuarkShare.playUrl(s, f)
                         // 16 parallel connections x 8 MB chunks through a local proxy (guest links throttle per connection).
                         val local = ParallelProxy.get(Http.client).register(url,
-                            mapOf("User-Agent" to QuarkShare.USER_AGENT, "Referer" to QuarkShare.REFERER))
+                            mapOf("User-Agent" to QuarkShare.USER_AGENT, "Referer" to QuarkShare.REFERER),
+                            Sources.quark(s, f), f.name)
                         PlayerLauncher.playlist(context, "", listOf(f.name), listOf(local), 0, mpv = true)
                     }
                 }.padding(vertical = 10.dp),
@@ -100,7 +112,10 @@ fun QuarkSection() {
             ) {
                 Text(if (f.isDir) "📁" else "▶")
                 Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (!f.isDir) Text(QuarkShare.formatSize(f.size), style = MaterialTheme.typography.bodySmall)
+                if (!f.isDir) {
+                    Text(QuarkShare.formatSize(f.size), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { session?.let { DownloadCenter.enqueue(context, f.name, Sources.quark(it, f)); toast(context, "已加入下载") } }) { Text("下载") }
+                }
             }
         }
         if (session != null && files.none { it.isDir || it.isVideo } && !busy && error == null) {

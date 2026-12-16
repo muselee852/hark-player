@@ -11,6 +11,8 @@ object PlayerLauncher {
     const val EXTRA_LIVE = "live"
     const val EXTRA_NAME = "name"
     const val EXTRA_REFERER = "referer"
+    /** PikPak drive files to delete for good when the player closes. */
+    const val EXTRA_TEMP_IDS = "pikpak_temp_ids"
 
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
@@ -24,7 +26,9 @@ object PlayerLauncher {
         context: Context, name: String, titles: List<String>, urls: List<String>, index: Int,
         mpv: Boolean = urls.getOrNull(index)?.let(::prefersMpv) == true,
         referer: String? = null,
+        tempIds: List<String> = emptyList(),
     ) {
+        com.muselee.harkplayer.log.AppLog.i("Play", "播放 ${titles.getOrNull(index).orEmpty()}（${if (mpv) "mpv" else "ExoPlayer"}）${urls.getOrNull(index)?.take(120)}")
         context.startActivity(
             Intent(context, if (mpv) MpvPlayerActivity::class.java else PlayerActivity::class.java)
                 .putExtra(EXTRA_NAME, name)
@@ -32,6 +36,7 @@ object PlayerLauncher {
                 .putExtra(EXTRA_URLS, urls.toTypedArray())
                 .putExtra(EXTRA_INDEX, index)
                 .putExtra(EXTRA_REFERER, referer)
+                .putExtra(EXTRA_TEMP_IDS, tempIds.toTypedArray())
         )
     }
 

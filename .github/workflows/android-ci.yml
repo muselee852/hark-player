@@ -27,6 +27,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache FFmpeg (static, arm64)
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/cpp/ffmpeg
+          key: ffmpeg-n9.0.2-arm64-${{ hashFiles('.github/scripts/build-ffmpeg.sh') }}
+
+      - name: Build FFmpeg for the MKV remuxer
+        run: bash .github/scripts/build-ffmpeg.sh
+
       - name: Unit tests, lint, debug APK
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 

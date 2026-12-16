@@ -14,10 +14,19 @@ android {
         applicationId = "com.muselee.harkplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Phones are arm64; keeps the APK small (mpv + FFmpeg are native libraries).
         ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }
+    }
+
+    // Lossless MKV remuxer (static FFmpeg built by .github/scripts/build-ffmpeg.sh).
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {

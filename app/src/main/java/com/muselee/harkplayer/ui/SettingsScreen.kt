@@ -44,6 +44,13 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier) {
         Text("支持 TVBox 格式的 json（含注释、Base64），片源支持苹果CMS JSON/XML 接口；jar 爬虫源暂不支持。",
             style = MaterialTheme.typography.bodySmall)
 
+        PikPakAccount()
+
+        Text("日志", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        Text("操作、播放、下载、网络错误和崩溃都会记录，遇到问题打开日志复制或分享给我。", style = MaterialTheme.typography.bodySmall)
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Button(onClick = { ctx.startActivity(android.content.Intent(ctx, LogActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("查看日志") }
+
         Text("本机解码能力", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         decoders.forEach { r ->
             Row(Modifier.fillMaxWidth()) {

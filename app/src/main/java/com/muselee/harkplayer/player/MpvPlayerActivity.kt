@@ -42,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.muselee.harkplayer.ui.theme.AppTheme
 import dev.jdtech.mpv.MPVLib
+import com.muselee.harkplayer.log.AppLog
 import kotlinx.coroutines.delay
 
 /**
@@ -107,6 +108,8 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
         mpv.setOptionString("force-window", "no")
         mpv.setOptionString("idle", "yes")
         mpv.addObserver(this)
+        mpv.addLogObserver(logObserver)
+        mpv.requestLogMessages("warn")
         listOf(
             "time-pos" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
             "duration" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
@@ -114,6 +117,12 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
             "speed" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
         ).forEach { (p, f) -> mpv.observeProperty(p, f) }
         return true
+    }
+
+    private val logObserver = object : MPVLib.LogObserver {
+        override fun logMessage(prefix: String, level: Int, text: String) {
+            AppLog.w("mpv", "[$prefix] ${text.trimEnd()}")
+        }
     }
 
     private fun play(i: Int) {
@@ -171,13 +180,16 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
     override fun eventProperty(property: String, value: String) {}
 
     override fun event(eventId: Int) {
-        if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) main.post { position = 0.0 }
+        if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
+            main.post { position = 0.0 }
+            main.postDelayed({ runCatching { refreshInfo(); AppLog.i("mpv", "开始播放 ${title}\n$info") } }, 1500)
+        }
     }
 
     override fun eventEndFile(reason: Int, error: Int) {
         main.post {
             // reason 0 = EOF, 4 = ERROR (mpv_end_file_reason)
-            if (reason == 4) this.error = "播放失败（mpv 错误 $error）"
+            if (reason == 4) { this.error = "播放失败（mpv 错误 $error）"; AppLog.e("mpv", "播放失败 错误码 $error：${urls.getOrNull(index)?.take(150)}") }
             else if (reason == 0 && index < urls.lastIndex) play(index + 1)
         }
     }
@@ -285,7 +297,9 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
     }
 
     override fun onDestroy() {
+        cleanupTemp(intent)
         if (::mpv.isInitialized) {
+            mpv.removeLogObserver(logObserver)
             mpv.removeObserver(this)
             mpv.destroy()
         }

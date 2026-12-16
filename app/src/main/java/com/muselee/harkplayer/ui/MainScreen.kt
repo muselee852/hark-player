@@ -2,6 +2,7 @@ package com.muselee.harkplayer.ui
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
@@ -31,17 +32,18 @@ private val tabs = listOf(
     Tab("影视", Icons.Default.Movie),
     Tab("直播", Icons.Default.LiveTv),
     Tab("本地", Icons.Default.FolderOpen),
+    Tab("下载", Icons.Default.Download),
     Tab("设置", Icons.Default.Settings),
 )
 
 @Composable
-fun MainScreen(vm: MainViewModel = viewModel()) {
+fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(if (state.subscriptionUrl.isBlank()) 3 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (startTab == "download") 3 else if (state.subscriptionUrl.isBlank()) 4 else 0) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(it); vm.clearMessage() }
+        state.message?.let { com.muselee.harkplayer.log.AppLog.i("UI", it); snackbar.showSnackbar(it); vm.clearMessage() }
     }
 
     Scaffold(
@@ -59,9 +61,10 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     ) { padding ->
         val m = Modifier.padding(padding)
         when (tab) {
-            0 -> VodScreen(state, vm, m, onGoSettings = { tab = 3 })
+            0 -> VodScreen(state, vm, m, onGoSettings = { tab = 4 })
             1 -> LiveScreen(state, vm, m)
             2 -> LocalScreen(m)
+            3 -> DownloadsScreen(m)
             else -> SettingsScreen(state, vm, m)
         }
     }

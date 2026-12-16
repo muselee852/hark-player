@@ -10,3 +10,4 @@ build/
 *.jks
 *.keystore
 .env
+app/src/main/cpp/ffmpeg/

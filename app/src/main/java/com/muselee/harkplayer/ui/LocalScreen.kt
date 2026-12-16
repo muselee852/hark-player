@@ -51,6 +51,12 @@ fun LocalScreen(modifier: Modifier) {
         Button(onClick = { if (url.isNotBlank()) PlayerLauncher.playlist(context, "", listOf("网络视频"), listOf(url.trim()), 0) },
             modifier = Modifier.fillMaxWidth()) { Text("播放") }
 
+        Text("网页嗅探", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        Button(onClick = { context.startActivity(Intent(context, SniffActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+            Text("打开内置浏览器嗅探视频")
+        }
+
         QuarkSection()
+        PikPakSection()
     }
 }

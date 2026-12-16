@@ -48,6 +48,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.muselee.harkplayer.log.AppLog
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -148,6 +149,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(e: PlaybackException) {
+            AppLog.e("Exo", "播放错误 ${e.errorCodeName}", e)
             val exo = player ?: return
             // Live channels list several mirrors: on failure move to the next one.
             if (live && exo.hasNextMediaItem()) {
@@ -169,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
     private val analytics = object : AnalyticsListener {
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
-        ) { videoDecoder = decoderName; refreshInfo() }
+        ) { videoDecoder = decoderName; refreshInfo(); AppLog.i("Exo", "视频解码器 $decoderName") }
 
         override fun onAudioDecoderInitialized(
             eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
@@ -299,6 +301,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); player?.pause() }
 
     override fun onDestroy() {
+        cleanupTemp(intent)
         player?.release()
         player = null
         super.onDestroy()
