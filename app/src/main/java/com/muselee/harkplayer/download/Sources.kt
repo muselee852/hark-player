@@ -18,12 +18,12 @@ sealed interface MediaSource {
 
 @Serializable @SerialName("http")
 data class HttpSource(val url: String, val headers: Map<String, String> = emptyMap()) : MediaSource {
-    override val key: String get() = "h_" + sha1(url).take(20)
+    override val key: String get() = "h_" + Sources.sha1(url).take(20)
 }
 
 @Serializable @SerialName("hls")
 data class HlsSource(val url: String, val headers: Map<String, String> = emptyMap()) : MediaSource {
-    override val key: String get() = "m_" + sha1(url).take(20)
+    override val key: String get() = "m_" + Sources.sha1(url).take(20)
 }
 
 @Serializable @SerialName("quark")
