@@ -1,0 +1,6 @@
+# LF everywhere, so gradlew still runs on Linux CI when the repo was committed from Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.webp binary
