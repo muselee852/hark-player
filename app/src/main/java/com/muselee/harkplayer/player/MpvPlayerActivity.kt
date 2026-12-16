@@ -75,7 +75,10 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
         }
         readIntent()
         if (urls.isEmpty()) { finish(); return }
-        initMpv()
+        if (!initMpv()) {
+            android.widget.Toast.makeText(this, "mpv 内核正忙，请稍后再试", android.widget.Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
 
         setContent { AppTheme { Screen() } }
     }
@@ -94,8 +97,9 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
         }
     }
 
-    private fun initMpv() {
-        mpv = MPVLib.create(applicationContext)
+    /** libmpv allows one instance per process; create() returns null while another player still holds it. */
+    private fun initMpv(): Boolean {
+        mpv = MPVLib.create(applicationContext) ?: return false
         MpvOptions.base(filesDir.path).forEach { (k, v) -> mpv.setOptionString(k, v) }
         mpv.init()
         mpv.setOptionString("force-window", "no")
@@ -107,6 +111,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
             "pause" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             "speed" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
         ).forEach { (p, f) -> mpv.observeProperty(p, f) }
+        return true
     }
 
     private fun play(i: Int) {
