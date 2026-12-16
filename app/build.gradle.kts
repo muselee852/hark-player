@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.muselee.harkplayer"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.muselee.harkplayer"
