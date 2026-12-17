@@ -14,8 +14,8 @@ android {
         applicationId = "com.muselee.harkplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.7.1"
+        versionCode = 9
+        versionName = "0.7.2"
         // Phones are arm64; keeps the APK small (mpv + FFmpeg are native libraries).
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }

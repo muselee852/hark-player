@@ -57,6 +57,10 @@ class PluginHost(
     client: OkHttpClient,
     private val isPrivate: (String) -> Boolean = ::resolvesToPrivate,
 ) {
+    /** The request in flight ("GET host/path, 12s"), so a call timeout can say where it got stuck. */
+    @Volatile private var inFlight: Pair<String, Long>? = null
+    fun inFlight(): String? = inFlight?.let { (what, t) -> "$what（已 ${(System.currentTimeMillis() - t) / 1000}s）" }
+    private val publicHosts = HashMap<String, Long>()
     private val baseClient = client.newBuilder().followRedirects(false).followSslRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
     private val directClient by lazy { baseClient.newBuilder().proxy(Proxy.NO_PROXY).build() }
     private var requests = 0
@@ -116,8 +120,11 @@ class PluginHost(
 
     // ---- network ----
 
-    /** Throws E_PERMISSION unless [u] may be fetched by this plugin. */
-    fun check(u: String): HttpUrl {
+    /**
+     * Throws E_PERMISSION unless [u] may be fetched by this plugin. The private-address DNS check is bounded by
+     * [dnsTimeoutMs] (E_TIMEOUT): a blocking lookup behind a slow VPN/DNS must not eat the whole call budget.
+     */
+    fun check(u: String, dnsTimeoutMs: Long = DNS_TIMEOUT_MS): HttpUrl {
         val url = u.toHttpUrlOrNull() ?: throw PluginException("E_PERMISSION", "地址无效：${u.take(80)}")
         val host = url.host
         when {
@@ -125,14 +132,34 @@ class PluginHost(
             url.port != HttpUrl.defaultPort(url.scheme) -> throw PluginException("E_PERMISSION", "不允许非标准端口：$host:${url.port}")
             DomainRule.parse(host) == null -> throw PluginException("E_PERMISSION", "不允许直接访问 IP：$host")
             !manifest.http.allows(host) -> throw PluginException("E_PERMISSION", "域名未在 permissions.http 声明：$host")
-            isPrivate(host) -> throw PluginException("E_PERMISSION", "$host 解析到本机/内网地址，已拦截")
+            isPrivateBounded(host, dnsTimeoutMs) -> throw PluginException("E_PERMISSION", "$host 解析到本机/内网地址，已拦截")
         }
         return url
     }
 
+    private fun isPrivateBounded(host: String, timeoutMs: Long): Boolean {
+        synchronized(publicHosts) { publicHosts[host]?.let { if (System.currentTimeMillis() - it < DNS_CACHE_MS) return false } }
+        val started = System.currentTimeMillis()
+        val f = DNS_POOL.submit(java.util.concurrent.Callable { isPrivate(host) })
+        val private = try { f.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        catch (e: java.util.concurrent.TimeoutException) {
+            f.cancel(true)
+            log("✕ 解析域名 $host 超过 ${timeoutMs}ms（VPN/DNS 太慢？）")
+            throw PluginException("E_TIMEOUT", "解析域名 $host 超过 ${timeoutMs / 1000}s（VPN/DNS 太慢？）")
+        }
+        val ms = System.currentTimeMillis() - started
+        if (ms > 1000) log("解析域名 $host 用了 ${ms}ms")
+        if (!private) synchronized(publicHosts) { publicHosts[host] = System.currentTimeMillis() }
+        return private
+    }
+
     private fun httpRequest(a: JsonObject): JsonObject {
         if (++requests > MAX_REQUESTS_PER_CALL) throw PluginException("E_RATE_LIMIT", "单次调用最多 $MAX_REQUESTS_PER_CALL 个请求")
-        var url = check(secrets(a.text("url")))
+        val timeoutMs = (a.num("timeout") ?: MAX_TIMEOUT_MS).toLong().coerceIn(1_000, MAX_TIMEOUT_MS.toLong())
+        var url = secrets(a.text("url")).let { raw ->
+            raw.toHttpUrlOrNull()?.let { inFlight = "解析 ${it.host}" to System.currentTimeMillis() }
+            try { check(raw, timeoutMs) } finally { inFlight = null }
+        }
         var method = a.text("method", "GET").uppercase()
         val headers = LinkedHashMap<String, String>()
         headers["User-Agent"] = DEFAULT_UA
@@ -150,13 +177,15 @@ class PluginHost(
                 else -> secrets(str ?: b.toString()).toByteArray()
             }
         }
-        val timeoutMs = (a.num("timeout") ?: 20_000).toLong().coerceIn(1_000, 60_000)
         val direct = (a["direct"] as? JsonPrimitive)?.booleanOrNull ?: manifest.direct
         val client = (if (direct) directClient else baseClient).newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         val follow = a.text("redirect", "follow") != "manual"
         var hops = 0
         while (true) {
             val started = System.currentTimeMillis()
+            val what = "$method ${url.host}${url.encodedPath}"
+            log("→ $what")
+            inFlight = what to started
             val rb = Request.Builder().url(url)
             headers.forEach { (k, v) -> if (!k.equals("Cookie", true)) rb.header(k, v) }
             cookieHeader(url, headers.entries.firstOrNull { it.key.equals("Cookie", true) }?.value)?.let { rb.header("Cookie", it) }
@@ -170,16 +199,17 @@ class PluginHost(
                     Triple(r.code, r.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }, data)
                 }
             } catch (e: InterruptedIOException) {
-                throw PluginException("E_TIMEOUT", "${url.host} 超时")
+                log("✕ $what 超时 ${System.currentTimeMillis() - started}ms（上限 ${timeoutMs}ms）")
+                throw PluginException("E_TIMEOUT", "$what 超过 ${timeoutMs / 1000}s 没有响应")
             } catch (e: IOException) {
-                log("✕ $method ${url.host}${url.encodedPath}：${e.message}")
+                log("✕ $what ${System.currentTimeMillis() - started}ms：${e.message}")
                 throw PluginException("E_NETWORK", "${url.host}：${e.message}")
-            }
-            log("$code $method ${url.host}${url.encodedPath} ${bytes.size}B ${System.currentTimeMillis() - started}ms")
+            } finally { inFlight = null }
+            log("$code $what ${bytes.size}B ${System.currentTimeMillis() - started}ms")
             val location = hdrs["location"]
             if (follow && code in 300..399 && location != null && hops < 10) {
                 val next = url.resolve(location) ?: throw PluginException("E_NETWORK", "跳转地址无效")
-                url = try { check(next.toString()) } catch (e: PluginException) { log("✕ 跳转被拦截：${next.host}"); throw e }
+                url = try { check(next.toString(), timeoutMs) } catch (e: PluginException) { log("✕ 跳转被拦截：${next.host}"); throw e }
                 hops++
                 if (code == 303 || ((code == 301 || code == 302) && method == "POST")) { method = "GET"; body = null }
                 continue
@@ -333,6 +363,11 @@ class PluginHost(
 
     companion object {
         const val MAX_REQUESTS_PER_CALL = 60
+        /** Per-request cap (and default) so one slow request cannot use up the 30 s call budget. */
+        const val MAX_TIMEOUT_MS = 15_000
+        private const val DNS_TIMEOUT_MS = 5_000L
+        private const val DNS_CACHE_MS = 5 * 60_000L
+        private val DNS_POOL = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "plugin-dns").apply { isDaemon = true } }
         const val MAX_BODY = 20 shl 20
         const val STORAGE_LIMIT = 1 shl 20
         private const val MAX_NODES = 200_000
@@ -344,13 +379,20 @@ class PluginHost(
         private val CAPS = setOf("http", "http.direct", "cookie", "cookieShare", "html", "url", "crypto.hash", "crypto.hmac",
             "crypto.aes", "crypto.rsa", "codec", "m3u8", "storage", "settings", "log")
 
-        fun resolvesToPrivate(host: String): Boolean = try {
-            InetAddress.getAllByName(host).any { a ->
-                a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress ||
-                    (a is Inet6Address && (a.address[0].toInt() and 0xfe) == 0xfc) ||
-                    (a.address.size == 4 && a.address[0].toInt() == 100 && (a.address[1].toInt() and 0xc0) == 64)
-            }
-        } catch (_: Exception) { false } // unresolvable: the request itself fails with E_NETWORK
+        fun resolvesToPrivate(host: String): Boolean = try { isPrivateSet(InetAddress.getAllByName(host).toList()) }
+        catch (_: Exception) { false } // unresolvable: the request itself fails with E_NETWORK
+
+        /**
+         * True when any address is local/private. A unique-local IPv6 (fc00::/7) next to a public address is
+         * ignored: VPN apps in fake-IP mode (Clash, sing-box) answer 198.18.x.x plus an fc00:: companion.
+         */
+        fun isPrivateSet(addrs: List<InetAddress>): Boolean {
+            fun ula(a: InetAddress) = a is Inet6Address && (a.address[0].toInt() and 0xfe) == 0xfc
+            fun local(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress ||
+                a.isMulticastAddress || ula(a) || (a.address.size == 4 && a.address[0].toInt() == 100 && (a.address[1].toInt() and 0xc0) == 64)
+            val hasPublic = addrs.any { !local(it) }
+            return addrs.any { local(it) && !(hasPublic && ula(it)) }
+        }
 
         private fun obj(vararg p: Pair<String, JsonElement>) = JsonObject(mapOf(*p))
         private fun q(s: String?) = (s?.let { JsonPrimitive(it) } ?: JsonNull).toString()

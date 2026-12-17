@@ -45,6 +45,10 @@ private val Dark = darkColorScheme(
     outline = Color(0xFF3A3D45),
     outlineVariant = Color(0xFF2A2C33),
     error = Color(0xFFFF6B6B),
+    // Snackbars use the inverse colours; Material's dark defaults are light grey.
+    inverseSurface = Cinema.CardHigh,
+    inverseOnSurface = Cinema.Text,
+    inversePrimary = Cinema.AccentEnd,
 )
 
 private val CinemaShapes = Shapes(

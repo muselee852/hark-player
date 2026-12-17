@@ -49,7 +49,7 @@ class PluginRuntime(val bundle: PluginBundle, val host: PluginHost) {
     fun has(fn: String): Boolean = run(5) { ctx!!.evaluate("typeof (globalThis.__plugin||{})[${quote(fn)}] === 'function'", "has.js") == true }
 
     /** Calls `default[fn](arg)` and returns its result as JSON (null for undefined). */
-    fun call(fn: String, arg: JsonObject, timeoutSec: Long = 30): JsonElement = run(timeoutSec) {
+    fun call(fn: String, arg: JsonObject, timeoutSec: Long = 30): JsonElement = run(timeoutSec, fn) {
         val c = ctx!!
         host.beginCall()
         try {
@@ -73,7 +73,7 @@ class PluginRuntime(val bundle: PluginBundle, val host: PluginHost) {
         thread.shutdownNow()
     }
 
-    private fun <T> run(timeoutSec: Long, f: () -> T): T {
+    private fun <T> run(timeoutSec: Long, step: String? = null, f: () -> T): T {
         if (dead) throw PluginException("E_INTERNAL", "插件已停用")
         val future = thread.submit(Callable(f))
         return try {
@@ -82,7 +82,9 @@ class PluginRuntime(val bundle: PluginBundle, val host: PluginHost) {
             // QuickJS cannot be interrupted from outside; abandon this context and its thread.
             dead = true
             future.cancel(true); thread.shutdown()
-            throw PluginException("E_TIMEOUT", "插件执行超过 ${timeoutSec}s")
+            val stuck = host.inFlight()
+            host.log("✕ ${step ?: "加载"} 超过 ${timeoutSec}s" + (stuck?.let { "，卡在 $it" } ?: ""))
+            throw PluginException("E_TIMEOUT", "插件${step?.let { " $it" }.orEmpty()} 执行超过 ${timeoutSec}s" + (stuck?.let { "，卡在 $it" } ?: ""))
         } catch (e: ExecutionException) {
             val c = e.cause
             throw c as? PluginException ?: PluginException("E_INTERNAL", c?.message ?: c.toString())

@@ -30,14 +30,15 @@ class PluginHostTest {
     val seen = mutableListOf<Request>()
 
     /** Fake network: answers from [routes] by "host/path", records requests. */
-    private fun host(routes: Map<String, (Request) -> Response>, settings: Map<String, String> = emptyMap()): PluginHost {
+    private fun host(routes: Map<String, (Request) -> Response>, settings: Map<String, String> = emptyMap(),
+                     isPrivate: (String) -> Boolean = { it == "internal.example.com" }): PluginHost {
         val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
             val r = chain.request(); seen += r
             val f = routes[r.url.host + r.url.encodedPath] ?: { resp(r, 404, "") }
             f(r)
         }).build()
         return PluginHost(manifest, Files.createTempDirectory("plug").toFile(), { settings }, {}, client,
-            isPrivate = { it == "internal.example.com" })
+            isPrivate = isPrivate)
     }
 
     private fun resp(r: Request, code: Int, body: String, vararg headers: Pair<String, String>) = Response.Builder()
@@ -155,6 +156,30 @@ class PluginHostTest {
 
     @Test fun unknownCapabilityFailsClearly() {
         expect("E_UNSUPPORTED") { call(host(emptyMap()), "danmaku.send", "{}") }
+    }
+
+    /** Bug v0.7.0: a blocking DNS lookup (slow VPN) in the private-address check ignored the request timeout. */
+    @Test fun slowDnsCheckIsBoundedByRequestTimeout() {
+        val h = host(mapOf("api.example.com/a" to { r -> resp(r, 200, "hello") }), isPrivate = { Thread.sleep(5_000); false })
+        val t = System.currentTimeMillis()
+        expect("E_TIMEOUT") { call(h, "http.request", """{"url":"https://api.example.com/a","timeout":1000}""") }
+        assertTrue("took ${System.currentTimeMillis() - t}ms", System.currentTimeMillis() - t < 3_000)
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun publicHostIsResolvedOncePerCacheWindow() {
+        var lookups = 0
+        val h = host(mapOf("api.example.com/a" to { r -> resp(r, 200, "hello") }), isPrivate = { lookups++; false })
+        repeat(3) { call(h, "http.request", """{"url":"https://api.example.com/a"}""") }
+        assertEquals(1, lookups)
+    }
+
+    @Test fun fakeIpCompanionUlaIsNotPrivate() {
+        fun ip(s: String) = java.net.InetAddress.getByName(s)
+        assertFalse(PluginHost.isPrivateSet(listOf(ip("198.18.0.7"), ip("fc00::7"))))
+        assertTrue(PluginHost.isPrivateSet(listOf(ip("fc00::7"))))
+        assertTrue(PluginHost.isPrivateSet(listOf(ip("8.8.8.8"), ip("10.0.0.1"))))
+        assertTrue(PluginHost.isPrivateSet(listOf(ip("127.0.0.1"))))
     }
 
     private fun expect(code: String, f: () -> Unit) {
