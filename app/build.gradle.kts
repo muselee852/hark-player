@@ -14,8 +14,8 @@ android {
         applicationId = "com.muselee.harkplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.7.1"
         // Phones are arm64; keeps the APK small (mpv + FFmpeg are native libraries).
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }
@@ -29,8 +29,24 @@ android {
         }
     }
 
+    // One fixed key so every new APK installs over the old one (no uninstall needed).
+    // shortcut: key is in this public repo, fine for personal debug builds; use a private key before publishing.
+    signingConfigs {
+        create("hark") {
+            storeFile = file("hark-debug.p12")
+            storeType = "pkcs12"
+            storePassword = "harkplayer"
+            keyAlias = "hark"
+            keyPassword = "harkplayer"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("hark")
+        }
         release {
+            signingConfig = signingConfigs.getByName("hark")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
