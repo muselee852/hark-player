@@ -2,11 +2,12 @@ package com.muselee.harkplayer.player
 
 import android.content.Intent
 import com.muselee.harkplayer.AppScope
-import com.muselee.harkplayer.data.PikPak
+import com.muselee.harkplayer.download.TempFiles
 import kotlinx.coroutines.launch
 
-/** Deletes the PikPak drive files that were restored only to play this video. */
+/** Player closed: stops read-ahead and deletes the drive files (PikPak / Quark) saved only to play this video. */
 internal fun cleanupTemp(intent: Intent?) {
+    intent?.getStringArrayExtra(PlayerLauncher.EXTRA_URLS)?.toList()?.let { ParallelProxy.releaseIfRunning(it) }
     val ids = intent?.getStringArrayExtra(PlayerLauncher.EXTRA_TEMP_IDS)?.toList().orEmpty()
-    if (ids.isNotEmpty()) AppScope.launch { PikPak.deleteTemp(ids) }
+    if (ids.isNotEmpty()) AppScope.launch { TempFiles.delete(ids) }
 }

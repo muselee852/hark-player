@@ -35,6 +35,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
+import androidx.media3.common.Tracks
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -158,7 +159,13 @@ class PlayerActivity : ComponentActivity() {
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 exo.seekToDefaultPosition(); exo.prepare(); return
             }
+            // Anything ExoPlayer cannot play goes to mpv automatically, at the same position.
+            if (!live) { autoSwitch("ExoPlayer 播放失败 ${e.errorCodeName}"); return }
             error = "播放失败：${e.errorCodeName}\n${e.cause?.message ?: e.message ?: ""}"
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (!live) MpvRouting.reasonFor(tracks)?.let(::autoSwitch)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -268,12 +275,28 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private var switched = false
+
+    private fun autoSwitch(reason: String) {
+        if (switched) return
+        AppLog.i("Play", "自动切换到 mpv：$reason")
+        switchToMpv()
+    }
+
     /** Re-open the same playlist and position in the mpv core. */
     private fun switchToMpv() {
         val exo = player ?: return
+        switched = true
         val urls = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).localConfiguration?.uri.toString() }
         val titles = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaMetadata.title?.toString().orEmpty() }
-        PlayerLauncher.playlist(this, title, titles, urls, exo.currentMediaItemIndex, mpv = true)
+        PlayerLauncher.playlist(
+            this, title, titles, urls, exo.currentMediaItemIndex, mpv = true,
+            referer = intent.getStringExtra(PlayerLauncher.EXTRA_REFERER),
+            tempIds = intent.getStringArrayExtra(PlayerLauncher.EXTRA_TEMP_IDS)?.toList().orEmpty(),
+            headers = intent.getStringArrayExtra(PlayerLauncher.EXTRA_HEADERS).orEmpty()
+                .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() },
+            startMs = exo.currentPosition,
+        )
         finish()
     }
 
@@ -301,7 +324,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); player?.pause() }
 
     override fun onDestroy() {
-        cleanupTemp(intent)
+        // After a handover the temp cloud files belong to the mpv player, which cleans them up itself.
+        if (!switched) cleanupTemp(intent)
         player?.release()
         player = null
         super.onDestroy()

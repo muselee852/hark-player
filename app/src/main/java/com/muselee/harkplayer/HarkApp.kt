@@ -2,6 +2,7 @@ package com.muselee.harkplayer
 
 import android.app.Application
 import com.muselee.harkplayer.data.PikPak
+import com.muselee.harkplayer.data.QuarkAccount
 import com.muselee.harkplayer.download.BlockCache
 import com.muselee.harkplayer.download.DownloadCenter
 import com.muselee.harkplayer.log.AppLog
@@ -20,7 +21,9 @@ class HarkApp : Application() {
         BlockCache.init(getExternalFilesDir(null) ?: filesDir)
         DownloadCenter.init(this)
         PikPak.init(this)
-        // Files restored into the PikPak drive only to get a link are removed for good.
+        QuarkAccount.init(this)
+        // Files restored/saved into the PikPak or Quark drive only to get a link are removed for good.
         AppScope.launch { PikPak.deleteTemp() }
+        AppScope.launch { QuarkAccount.refresh(); QuarkAccount.deleteTemp() }
     }
 }

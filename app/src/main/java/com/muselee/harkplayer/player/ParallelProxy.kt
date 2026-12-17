@@ -1,7 +1,11 @@
 package com.muselee.harkplayer.player
 
 import com.muselee.harkplayer.download.BlockCache
+import com.muselee.harkplayer.download.ConcurrencyTuner
+import com.muselee.harkplayer.download.DownloadCenter
 import com.muselee.harkplayer.download.MediaSource
+import com.muselee.harkplayer.download.ThrottledException
+import com.muselee.harkplayer.download.Tuning
 import com.muselee.harkplayer.log.AppLog
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,24 +21,57 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
- * Local multi-connection accelerator for single-connection-throttled links (e.g. Quark guest links).
+ * Local multi-connection accelerator for single-connection-throttled links (Quark, PikPak).
  * The player reads http://127.0.0.1:port/s/<id>; each request is served by downloading the requested byte range
- * with [threads] parallel Range requests of [chunkSize] bytes and writing them back in order.
- * After every open/seek the first chunks ramp up (1, 2, 4 MB) so playback starts fast.
+ * with parallel Range requests and writing them back in order. After every open/seek the first chunks ramp up
+ * (1, 2, 4 MB) so playback starts fast.
+ *
+ * Per stream ([Tuning]): one connection budget shared by playback reads and read-ahead, adapted by
+ * [ConcurrencyTuner] (raised while it helps, lowered on 403/429). With a cache source, a read-ahead
+ * worker keeps filling the 12 GB BlockCache up to [aheadBytes] past the playback position.
  */
 class ParallelProxy(
     private val client: OkHttpClient,
     private val threads: Int = 16,
     private val chunkSize: Long = 8L shl 20,
 ) {
-    private class Upstream(@Volatile var url: String, @Volatile var headers: Map<String, String>, val source: MediaSource?, val name: String) {
+    private inner class Upstream(@Volatile var url: String, @Volatile var headers: Map<String, String>, val source: MediaSource?,
+                                 val name: String, val tuning: Tuning, val aheadBytes: Long) {
         @Volatile var size: Long = -1
         @Volatile var contentType: String = "application/octet-stream"
         @Volatile var entry: BlockCache.Entry? = null
+        @Volatile var closed = false
+        /** Last byte position the player asked for / was sent. */
+        @Volatile var readPos = 0L
+        val tuner = ConcurrencyTuner(tuning.threads, 2, tuning.maxThreads)
+        /** Connection budget: maxThreads permits, (max - limit) of them parked. */
+        val gate = Semaphore(tuning.maxThreads, true)
+        private var parked = 0
+        private var owedPark = 0
+        val busy = AtomicInteger(0)
+        val netBytes = AtomicLong(0)
+        @Volatile var prefetching = false
+
+        init { setLimit(tuner.limit) }
+
+        @Synchronized fun setLimit(target: Int) {
+            val wantParked = tuning.maxThreads - target
+            while (parked + owedPark < wantParked) { if (gate.tryAcquire()) parked++ else owedPark++ }
+            while (parked + owedPark > wantParked) { if (owedPark > 0) owedPark-- else { parked--; gate.release() } }
+        }
+
+        fun acquire() { gate.acquire(); busy.incrementAndGet() }
+        @Synchronized fun release() {
+            busy.decrementAndGet()
+            if (owedPark > 0) { owedPark--; parked++ } else gate.release()
+        }
     }
 
     private val streams = ConcurrentHashMap<String, Upstream>()
@@ -48,13 +85,27 @@ class ParallelProxy(
                 thread(isDaemon = true, name = "proxy-conn") { runCatching { serve(socket) }; runCatching { socket.close() } }
             }
         }
+        thread(isDaemon = true, name = "proxy-tuner") { tunerLoop() }
     }
 
-    /** With a [source], fetched data also goes into the 12 GB playback cache (and is read back from it). */
-    fun register(url: String, headers: Map<String, String>, source: MediaSource? = null, name: String = ""): String {
+    /**
+     * With a [source], fetched data also goes into the 12 GB playback cache (and is read back from it), and
+     * [aheadBytes] > 0 keeps downloading ahead of playback. [knownSize]: skip the size probe (fully cached files
+     * can then play with an empty [url]).
+     */
+    fun register(url: String, headers: Map<String, String>, source: MediaSource? = null, name: String = "",
+                 tuning: Tuning = Tuning(threads, chunkSize), aheadBytes: Long = 0, knownSize: Long = -1): String {
         val id = UUID.randomUUID().toString().replace("-", "")
-        streams[id] = Upstream(url, headers, source, name)
+        streams[id] = Upstream(url, headers, source, name, tuning, aheadBytes).also { it.size = knownSize }
+        AppLog.i("Proxy", "$name：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${tuning.chunk shr 20}MB，预读 ${aheadBytes shr 20}MB")
         return "http://127.0.0.1:$port/s/$id"
+    }
+
+    /** Stops read-ahead and forgets the streams behind these local urls (player closed). */
+    fun release(urls: Collection<String>) {
+        urls.mapNotNull { it.substringAfter("/s/", "").takeIf(String::isNotEmpty) }.forEach { id ->
+            streams.remove(id)?.let { it.closed = true }
+        }
     }
 
     /** Cache keys of streams currently being played; never evicted. */
@@ -98,11 +149,14 @@ class ParallelProxy(
         out.write(head.toByteArray())
         out.flush()
         if (method == "HEAD") return
+        up.readPos = start
+        startPrefetch(up)
         pump(up, start, endIncl, out)
     }
 
     private fun probe(up: Upstream) {
         client.newCall(request(up, 0, 0)).execute().use { r ->
+            if (r.code >= 400) throw IOException("HTTP ${r.code}")
             up.size = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: r.body.contentLength().takeIf { r.code == 200 } ?: throw IOException("unknown size")
             r.header("Content-Type")?.let { up.contentType = it }
@@ -125,41 +179,128 @@ class ParallelProxy(
     }
 
     private fun fetchNet(up: Upstream, from: Long, to: Long): ByteArray {
+        if (up.url.isEmpty()) throw IOException("没有网络地址（只播缓存）")
         var last: Exception? = null
         repeat(3) { attempt ->
+            up.acquire()
             try {
                 client.newCall(request(up, from, to)).execute().use { r ->
+                    if (Tuning.isThrottle(r.code)) throw ThrottledException(r.code)
                     if (r.code != 206 && r.code != 200) throw IOException("HTTP ${r.code}")
                     val bytes = r.body.bytes()
                     if (bytes.size.toLong() != to - from + 1) throw IOException("short read ${bytes.size}")
+                    up.netBytes.addAndGet(bytes.size.toLong())
                     return bytes
                 }
             } catch (e: Exception) {
                 last = e
+                if (e is InterruptedException) throw e
                 AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}")
-                Thread.sleep(300L * (attempt + 1))
+                if (e is ThrottledException) {
+                    up.setLimit(up.tuner.onThrottle())
+                    AppLog.w("Proxy", "${up.name} 被限流，降到 ${up.tuner.limit} 线程")
+                }
+            } finally {
+                up.release()
             }
+            Thread.sleep(if (last is ThrottledException) 1500L * (attempt + 1) else 300L * (attempt + 1))
         }
         throw last ?: IOException("fetch failed")
     }
 
     private fun pump(up: Upstream, start: Long, endIncl: Long, out: OutputStream) {
-        val pool: ExecutorService = Executors.newFixedThreadPool(threads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
+        val pool: ExecutorService = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
         val pending = ArrayDeque<Future<ByteArray>>()
-        val plan = planChunks(start, endIncl, chunkSize).iterator()
+        val plan = planChunks(start, endIncl, up.tuning.chunk).iterator()
         try {
-            while (pending.size < threads && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
+            while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
+            var pos = start
             while (pending.isNotEmpty()) {
                 val data = pending.removeFirst().get(120, TimeUnit.SECONDS)
-                if (plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
+                while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
                 out.write(data)
                 out.flush()
+                pos += data.size
+                up.readPos = pos
             }
         } catch (_: Exception) {
             // Player closed the connection (seek / stop) or upstream failed; mpv reopens as needed.
         } finally {
             pending.forEach { it.cancel(true) }
             pool.shutdownNow()
+        }
+    }
+
+    /**
+     * Read-ahead: fills missing cache blocks from just past the playback window up to [Upstream.aheadBytes]
+     * ahead, using whatever connections playback leaves free. Paused while a download task fills the same cache.
+     */
+    private fun startPrefetch(up: Upstream) {
+        if (up.aheadBytes <= 0 || up.source == null || up.url.isEmpty()) return
+        synchronized(up) { if (up.prefetching) return; up.prefetching = true }
+        thread(isDaemon = true, name = "proxy-ahead") {
+            val pool = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-ahead-dl").apply { isDaemon = true } }
+            val inflight = ConcurrentHashMap.newKeySet<Long>()
+            var lastLog = 0L
+            try {
+                while (!up.closed) {
+                    val entry = up.entry
+                    if (entry == null || entry.complete || DownloadCenter.isCaching(up.source.key)) { Thread.sleep(2000); continue }
+                    val ahead = minOf(up.aheadBytes, BlockCache.limitBytes / 2)
+                    val from = up.readPos + up.tuning.chunk * up.tuner.limit
+                    val block = entry.firstMissing((from / BlockCache.BLOCK).toInt().coerceAtMost(entry.blockCount))
+                    val chunkStart = block * BlockCache.BLOCK
+                    if (block < 0 || chunkStart - up.readPos > ahead || inflight.size >= up.tuner.limit || up.gate.availablePermits() == 0) {
+                        Thread.sleep(300); continue
+                    }
+                    if (chunkStart in inflight) { Thread.sleep(200); continue }
+                    var endBlock = block
+                    val perChunk = (up.tuning.chunk / BlockCache.BLOCK).toInt()
+                    while (endBlock + 1 < entry.blockCount && endBlock + 1 - block < perChunk && !entry.isCached(endBlock + 1) &&
+                        (endBlock + 1) * BlockCache.BLOCK !in inflight) endBlock++
+                    val end = minOf((endBlock + 1) * BlockCache.BLOCK, up.size) - 1
+                    inflight += chunkStart
+                    pool.submit {
+                        try { fetch(up, chunkStart, end) } catch (e: Exception) { AppLog.w("Proxy", "预读失败 ${up.name} @$chunkStart：${e.message}") }
+                        finally { inflight -= chunkStart }
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastLog > 30_000) {
+                        lastLog = now
+                        AppLog.i("Proxy", "预读 ${up.name}：已缓存 ${(entry.cachedBytes * 100 / maxOf(1, up.size))}%，领先播放 ${(chunkStart - up.readPos) shr 20}MB")
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } finally {
+                pool.shutdownNow()
+                up.prefetching = false
+            }
+        }
+    }
+
+    /** Every 5 s: measure each stream's network throughput, log it, and let the tuner raise connections. */
+    private fun tunerLoop() {
+        val last = HashMap<Upstream, Long>()
+        var tick = 0
+        while (!server.isClosed) {
+            Thread.sleep(5000)
+            tick++
+            for (up in streams.values) {
+                val total = up.netBytes.get()
+                val delta = total - (last[up] ?: total)
+                last[up] = total
+                if (delta <= 0) continue
+                val rate = delta / 5.0
+                val saturated = up.busy.get() >= up.tuner.limit
+                val before = up.tuner.limit
+                val after = up.tuner.onWindow(rate, saturated)
+                if (after != before) {
+                    up.setLimit(after)
+                    AppLog.i("Proxy", "${up.name} 加到 $after 线程（上一窗口 ${"%.1f".format(rate / 1048576)} MB/s）")
+                }
+                if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.tuner.limit} 线程")
+            }
+            last.keys.retainAll(streams.values.toSet())
         }
     }
 
@@ -212,5 +353,8 @@ class ParallelProxy(
         @Volatile private var instance: ParallelProxy? = null
         fun get(client: OkHttpClient): ParallelProxy =
             instance ?: synchronized(this) { instance ?: ParallelProxy(client).also { instance = it } }
+
+        /** Releases streams of a closed player without creating the proxy. */
+        fun releaseIfRunning(urls: Collection<String>) { instance?.release(urls) }
     }
 }

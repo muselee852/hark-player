@@ -8,11 +8,13 @@ object MpvOptions {
     fun base(configDir: String): List<Pair<String, String>> = listOf(
         "config" to "no",
         "config-dir" to configDir,
+        // Same phone defaults as mpv-android (is.xyz.mpv MPVView.initOptions).
+        "profile" to "fast",
         "vo" to VO,
         "gpu-context" to "android",
         "opengl-es" to "yes",
-        // Hardware decoding through MediaCodec; copy-back keeps subtitles/OSD working. Falls back to FFmpeg software.
-        "hwdec" to "mediacodec-copy,mediacodec,auto-copy",
+        // Zero-copy MediaCodec first (needed for 4K60 HEVC 10-bit); copy-back only as fallback, like mpv-android.
+        "hwdec" to "mediacodec,mediacodec-copy",
         "hwdec-codecs" to "h264,hevc,av1,vp9,vp8,mpeg2video,mpeg4,vc1",
         "ao" to "audiotrack,opensles",
         "audio-channels" to "auto",

@@ -78,6 +78,7 @@ object BlockCache {
     /** Opens (or creates) the cache entry for [source]. Evicts old entries first so the new one fits. */
     @Synchronized
     fun entry(source: MediaSource, name: String, size: Long): Entry {
+        // shortcut: the key is the file id only, so a guest preview and the original of the same fid with a different size share one cache key and files; key by size too when both get cached for the same file.
         open[source.key]?.let { if (it.meta.size == size) return it.also { e -> e.touch() } }
         val key = source.key
         val metaFile = File(root, "$key.json")
@@ -117,6 +118,9 @@ object BlockCache {
             Info(meta, cached, cached >= meta.size, if (meta.size > 0) cached.toFloat() / meta.size else 0f)
         }.getOrNull()
     } + HlsCache.list()
+
+    /** Size of a fully cached file for [key], else null (then the network is needed). */
+    fun completeSize(key: String): Long? = list().firstOrNull { it.meta.key == key && it.complete && it.meta.size > 0 }?.meta?.size
 
     fun usedBytes(): Long = list().sumOf { it.cachedBytes }
 

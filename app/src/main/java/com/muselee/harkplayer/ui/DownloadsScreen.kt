@@ -19,6 +19,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.muselee.harkplayer.player.SourcePlayer
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +47,10 @@ fun DownloadsScreen(modifier: Modifier) {
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(refresh) {
         while (true) { cache = withContext(Dispatchers.IO) { BlockCache.list().sortedByDescending { it.meta.lastUsed } }; delay(3000) }
+    }
+    val scope = rememberCoroutineScope()
+    fun playCached(t: com.muselee.harkplayer.download.DownloadTask) = scope.launch {
+        runCatching { SourcePlayer.play(context, t.name, t.source) }.onFailure { toast(context, "播放失败：${it.message}") }
     }
     val active = tasks.filter { it.status != DlStatus.DONE }
     val done = tasks.filter { it.status == DlStatus.DONE }
@@ -76,6 +83,7 @@ fun DownloadsScreen(modifier: Modifier) {
                             else -> TextButton(onClick = { DownloadCenter.resume(context, t.id) }) { Text(if (t.status == DlStatus.FAILED) "重试" else "继续") }
                         }
                         TextButton(onClick = { DownloadCenter.remove(t.id, deleteFiles = true) }) { Text("删除") }
+                        if (t.cacheOnly) TextButton(onClick = { playCached(t) }) { Text("边缓存边看") }
                     }
                 }
             }
@@ -92,7 +100,9 @@ fun DownloadsScreen(modifier: Modifier) {
                     Text(t.output?.substringAfterLast('/') ?: t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(formatSize(t.size.coerceAtLeast(t.done)), style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { t.output?.let { PlayerLauncher.playlist(context, "", listOf(t.name), listOf(it), 0, mpv = true) } }) { Text("播放") }
+                TextButton(onClick = {
+                    t.output?.let { PlayerLauncher.playlist(context, "", listOf(t.name), listOf(it), 0, mpv = true) } ?: playCached(t)
+                }) { Text("播放") }
                 TextButton(onClick = { DownloadCenter.remove(t.id, deleteFiles = true) }) { Text("删除") }
             }
         }

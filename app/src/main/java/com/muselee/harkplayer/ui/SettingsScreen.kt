@@ -46,6 +46,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier) {
 
         PikPakAccount()
 
+        QuarkAccountUi()
+
         Text("日志", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         Text("操作、播放、下载、网络错误和崩溃都会记录，遇到问题打开日志复制或分享给我。", style = MaterialTheme.typography.bodySmall)
         val ctx = androidx.compose.ui.platform.LocalContext.current

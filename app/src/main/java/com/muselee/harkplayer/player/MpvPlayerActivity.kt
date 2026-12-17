@@ -52,12 +52,14 @@ import kotlinx.coroutines.delay
 class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHolder.Callback {
 
     private lateinit var mpv: MPVLib
+    private var startMs = 0L
     private val main = Handler(Looper.getMainLooper())
     private var urls: List<String> = emptyList()
     private var titles: List<String> = emptyList()
     private var index = 0
     private var name = ""
     private var referer = ""
+    private var headers: List<String> = emptyList()
 
     private var position by mutableDoubleStateOf(0.0)
     private var duration by mutableDoubleStateOf(0.0)
@@ -97,6 +99,8 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
             index = intent.getIntExtra(PlayerLauncher.EXTRA_INDEX, 0).coerceIn(0, list.lastIndex)
             name = intent.getStringExtra(PlayerLauncher.EXTRA_NAME).orEmpty()
             referer = intent.getStringExtra(PlayerLauncher.EXTRA_REFERER).orEmpty()
+            headers = intent.getStringArrayExtra(PlayerLauncher.EXTRA_HEADERS)?.toList().orEmpty()
+            startMs = intent.getLongExtra(PlayerLauncher.EXTRA_START_MS, 0)
         }
     }
 
@@ -104,6 +108,8 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
     private fun initMpv(): Boolean {
         mpv = MPVLib.create(applicationContext) ?: return false
         MpvOptions.base(filesDir.path).forEach { (k, v) -> mpv.setOptionString(k, v) }
+        // Lets video-sync match the panel's real refresh rate (60/90/120 Hz) for smooth 60fps.
+        mpv.setOptionString("display-fps-override", androidx.core.content.ContextCompat.getDisplayOrDefault(this).refreshRate.toString())
         mpv.init()
         mpv.setOptionString("force-window", "no")
         mpv.setOptionString("idle", "yes")
@@ -130,6 +136,13 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
         error = null
         title = listOf(name, titles.getOrNull(i).orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" · ")
         mpv.setPropertyString("referrer", referer)
+        headers.firstOrNull { it.startsWith("User-Agent:", true) }?.let { mpv.setPropertyString("user-agent", it.substringAfter(':').trim()) }
+        val fields = headers.filterNot { it.startsWith("User-Agent:", true) || it.startsWith("Referer:", true) }
+        // shortcut: commas are backslash-escaped for mpv's list syntax; a value with other list metacharacters may still split, switch to the http-header-fields-append option per header when such a header shows up.
+        if (fields.isNotEmpty()) mpv.setPropertyString("http-header-fields", fields.joinToString(",") { it.replace(",", "\\,") })
+        // "start" applies to every loadfile, so it is used once for the handover position and then cleared.
+        mpv.setPropertyString("start", if (startMs > 0) "+${startMs / 1000.0}" else "none")
+        startMs = 0
         mpv.command(arrayOf("loadfile", toMpvPath(urls[i])))
     }
 

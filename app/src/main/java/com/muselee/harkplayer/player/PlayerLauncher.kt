@@ -13,6 +13,10 @@ object PlayerLauncher {
     const val EXTRA_REFERER = "referer"
     /** PikPak drive files to delete for good when the player closes. */
     const val EXTRA_TEMP_IDS = "pikpak_temp_ids"
+    /** Extra HTTP headers for mpv ("Name: value" lines), e.g. Quark transcoded HLS needs the login cookie. */
+    const val EXTRA_HEADERS = "headers"
+    /** Resume position when ExoPlayer hands a video over to mpv. */
+    const val EXTRA_START_MS = "start_ms"
 
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
@@ -24,9 +28,12 @@ object PlayerLauncher {
 
     fun playlist(
         context: Context, name: String, titles: List<String>, urls: List<String>, index: Int,
-        mpv: Boolean = urls.getOrNull(index)?.let(::prefersMpv) == true,
+        // Proxy/cloud urls often have no extension, so the file name decides too.
+        mpv: Boolean = listOfNotNull(urls.getOrNull(index), titles.getOrNull(index)).any(::prefersMpv),
         referer: String? = null,
         tempIds: List<String> = emptyList(),
+        headers: Map<String, String> = emptyMap(),
+        startMs: Long = 0,
     ) {
         com.muselee.harkplayer.log.AppLog.i("Play", "播放 ${titles.getOrNull(index).orEmpty()}（${if (mpv) "mpv" else "ExoPlayer"}）${urls.getOrNull(index)?.take(120)}")
         context.startActivity(
@@ -37,6 +44,8 @@ object PlayerLauncher {
                 .putExtra(EXTRA_INDEX, index)
                 .putExtra(EXTRA_REFERER, referer)
                 .putExtra(EXTRA_TEMP_IDS, tempIds.toTypedArray())
+                .putExtra(EXTRA_HEADERS, headers.map { "${it.key}: ${it.value}" }.toTypedArray())
+                .putExtra(EXTRA_START_MS, startMs)
         )
     }
 
