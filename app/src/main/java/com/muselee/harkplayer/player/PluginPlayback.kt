@@ -1,0 +1,61 @@
+package com.muselee.harkplayer.player
+
+import android.content.Context
+import com.muselee.harkplayer.data.Http
+import com.muselee.harkplayer.data.QuarkAccount
+import com.muselee.harkplayer.download.HttpSource
+import com.muselee.harkplayer.log.AppLog
+import com.muselee.harkplayer.plugin.PluginException
+import com.muselee.harkplayer.plugin.PluginHost
+import com.muselee.harkplayer.plugin.PluginManifest
+import com.muselee.harkplayer.plugin.PluginStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
+
+/**
+ * Plays a stream a plugin returned (idj1 §4: the plugin only says where and with which headers).
+ * HLS → player with the headers. A direct file whose server takes Range requests goes through the local
+ * multi-connection proxy (adaptive connections + read-ahead cache, the 原画加速 settings) so large original-quality
+ * files start and seek fast; otherwise it is played directly. mkv & co. open in mpv as elsewhere.
+ */
+object PluginPlayback {
+    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?) {
+        val url = stream.url.toHttpUrlOrNull() ?: throw PluginException("E_PARSE", "播放地址无效")
+        val tag = "Plugin:${manifest?.name.orEmpty()}"
+        withContext(Dispatchers.IO) {
+            if (PluginHost.resolvesToPrivate(url.host)) throw PluginException("E_PERMISSION", "播放地址指向本机/内网，已拦截")
+        }
+        if (manifest != null && !manifest.media.allows(url.host)) AppLog.w(tag, "播放域名 ${url.host} 不在 permissions.media 里，仍尝试播放")
+        if (stream.unsupported.isNotEmpty()) AppLog.w(tag, "流声明了本 App 不支持的处理 ${stream.unsupported}，按普通流播放，可能失败")
+        stream.expiresAt?.let { exp ->
+            val min = (exp - System.currentTimeMillis()) / 60_000
+            if (min < 120) AppLog.i(tag, "播放链接约 $min 分钟后过期；过期后需要回到详情页重新点播")
+        }
+        val name = title.ifBlank { stream.name.ifBlank { "视频" } }
+        // The file type decides the core (mkv → mpv); the url of a proxied stream carries no extension.
+        val typeHint = "$name.${stream.format}"
+        if (stream.format == "hls") {
+            // ExoPlayer recognises HLS by the url; without an .m3u8 hint mpv probes the content instead.
+            val exo = MediaTypes.guess(stream.url) == androidx.media3.common.MimeTypes.APPLICATION_M3U8
+            PlayerLauncher.playlist(context, name, listOf(name), listOf(stream.url), 0, mpv = !exo, headers = stream.headers)
+            return
+        }
+        val ranged = withContext(Dispatchers.IO) { runCatching { acceptsRange(stream) }.getOrDefault(false) }
+        val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
+        if (!ranged) {
+            AppLog.i(tag, "服务器不支持分段请求，直接播放")
+            PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(stream.url), 0, mpv = mpv, headers = stream.headers)
+            return
+        }
+        val local = ParallelProxy.get(Http.client).register(stream.url, stream.headers, HttpSource(stream.url, stream.headers), name,
+            QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30)
+        PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(local), 0, mpv = mpv)
+    }
+
+    private fun acceptsRange(s: PluginStream): Boolean {
+        val req = Request.Builder().url(s.url).apply { s.headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=0-0").build()
+        return Http.client.newCall(req).execute().use { it.code == 206 }
+    }
+}

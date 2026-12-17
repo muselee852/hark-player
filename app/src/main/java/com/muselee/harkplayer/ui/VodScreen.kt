@@ -53,6 +53,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
 import com.muselee.harkplayer.data.Vod
 import com.muselee.harkplayer.player.PlayerLauncher
 
@@ -61,7 +64,7 @@ fun VodScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSetting
     val vod = state.selectedVod
     if (vod != null) {
         BackHandler { vm.closeVod() }
-        VodDetail(vod, state.loadingDetail, onBack = vm::closeVod, modifier = modifier)
+        VodDetail(vod, state.loadingDetail, vm, modifier = modifier)
         return
     }
     val config = state.config
@@ -82,7 +85,7 @@ fun VodScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSetting
         if (state.searchKeyword == null && state.categories.isNotEmpty()) {
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(selected = state.categoryId == null, onClick = { vm.selectCategory(null) }, label = { Text("最新") }) }
+                item { FilterChip(selected = state.categoryId == null, onClick = { vm.selectCategory(null) }, label = { Text(if (state.site?.type == com.muselee.harkplayer.data.Site.PLUGIN) "首页" else "最新") }) }
                 items(state.categories, key = { it.id }) { c ->
                     FilterChip(selected = state.categoryId == c.id, onClick = { vm.selectCategory(c.id) }, label = { Text(c.name) })
                 }
@@ -146,7 +149,7 @@ private fun Poster(v: Vod, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick)) {
         Box {
             AsyncImage(
-                model = v.pic, contentDescription = v.name, contentScale = ContentScale.Crop,
+                model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().aspectRatio(0.7f).clip(RoundedCornerShape(8.dp)),
             )
             if (v.remarks.isNotBlank()) {
@@ -162,17 +165,29 @@ private fun Poster(v: Vod, onClick: () -> Unit) {
     }
 }
 
+/** Cover with the request headers a plugin declared (e.g. Referer for hot-link protected images). */
 @Composable
-private fun VodDetail(vod: Vod, loading: Boolean, onBack: () -> Unit, modifier: Modifier) {
+private fun imageModel(url: String, headers: Map<String, String>): Any {
+    if (headers.isEmpty()) return url
+    val context = LocalContext.current
+    return remember(url, headers) {
+        ImageRequest.Builder(context).data(url)
+            .httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build())
+            .build()
+    }
+}
+
+@Composable
+private fun VodDetail(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
     var sourceIndex by remember(vod.id) { mutableIntStateOf(0) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+            IconButton(onClick = vm::closeVod) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
             Text(vod.name, style = MaterialTheme.typography.titleLarge, maxLines = 2)
         }
         Row(Modifier.padding(vertical = 8.dp)) {
-            AsyncImage(model = vod.pic, contentDescription = vod.name, contentScale = ContentScale.Crop,
+            AsyncImage(model = imageModel(vod.pic, vod.picHeaders), contentDescription = vod.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.width(110.dp).aspectRatio(0.7f).clip(RoundedCornerShape(8.dp)))
             Text(
                 vod.content.replace(Regex("<[^>]*>"), "").trim().ifBlank { vod.remarks },
@@ -180,8 +195,13 @@ private fun VodDetail(vod: Vod, loading: Boolean, onBack: () -> Unit, modifier: 
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
+        vod.images.forEach { img ->
+            AsyncImage(model = img, contentDescription = null, contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp)))
+        }
+        if (vod.children.isNotEmpty()) ChildGrid(vod, loading, vm)
         if (loading) CircularProgressIndicator(Modifier.padding(16.dp))
-        if (!loading && vod.sources.isEmpty()) Text("没有可播放的地址")
+        if (!loading && vod.sources.isEmpty() && vod.children.isEmpty()) Text("没有可播放的地址")
         if (vod.sources.size > 1) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vod.sources.size) { i ->
@@ -192,9 +212,26 @@ private fun VodDetail(vod: Vod, loading: Boolean, onBack: () -> Unit, modifier: 
         val source = vod.sources.getOrNull(sourceIndex)
         if (source != null) {
             FlowEpisodes(source.episodes.map { it.name }) { index ->
-                PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index)
+                if (vod.pluginId != null) vm.playPlugin(context, vod, source, index)
+                else PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index)
             }
         }
+    }
+}
+
+/** Sub-items of a plugin list-mode detail; tapping one opens its own detail. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChildGrid(vod: Vod, loading: Boolean, vm: MainViewModel) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(top = 8.dp),
+    ) {
+        vod.children.forEach { c -> Box(Modifier.width(108.dp)) { Poster(c) { vm.openVod(c) } } }
+    }
+    if (vod.nextPage != null && !loading) {
+        OutlinedButton(onClick = vm::loadMoreChildren, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("加载更多") }
     }
 }
 

@@ -30,9 +30,9 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier) {
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("订阅（.json 配置地址）", style = MaterialTheme.typography.titleMedium)
+        Text("订阅（每行一个地址）", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = false,
-            placeholder = { Text("https://…/config.json") }, modifier = Modifier.fillMaxWidth())
+            placeholder = { Text("https://…/config.json\nhttps://…/subscription.json") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = { if (url.isNotBlank()) vm.loadSubscription(url) }, enabled = !state.loadingConfig,
             modifier = Modifier.fillMaxWidth()) {
             if (state.loadingConfig) CircularProgressIndicator(Modifier.padding(2.dp)) else Text("保存并加载")
@@ -41,8 +41,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier) {
             Text("片源 ${c.sites.count { it.supported }} 个可用 / 共 ${c.sites.size} 个；直播源 ${c.lives.size} 个",
                 style = MaterialTheme.typography.bodySmall)
         }
-        Text("支持 TVBox 格式的 json（含注释、Base64），片源支持苹果CMS JSON/XML 接口；jar 爬虫源暂不支持。",
+        Text("支持 TVBox 格式的 json（含注释、Base64），片源支持苹果CMS JSON/XML 接口；jar 爬虫源暂不支持。" +
+            "也支持 i短剧（idj1）JS 插件：插件订阅（subscription.json）或单个 .idjplugin / .pandaplugin 地址。",
             style = MaterialTheme.typography.bodySmall)
+        PluginSettings(state.config?.sites.orEmpty())
 
         PikPakAccount()
 

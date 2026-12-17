@@ -31,13 +31,16 @@ data class UiState(
     val pageCount: Int = 1,
     val loadingVideos: Boolean = false,
     val searchKeyword: String? = null,
-    val selectedVod: Vod? = null,
+    /** Detail pages opened, newest last (plugin list-mode details nest). */
+    val vodStack: List<Vod> = emptyList(),
     val loadingDetail: Boolean = false,
     val liveSource: LiveSource? = null,
     val liveGroups: List<ChannelGroup> = emptyList(),
     val loadingLive: Boolean = false,
     val message: String? = null,
-)
+) {
+    val selectedVod: Vod? get() = vodStack.lastOrNull()
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
@@ -58,8 +61,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(subscriptionUrl = url, loadingConfig = true, message = null) }
             if (save) settings.setSubscriptionUrl(url)
-            runCatching { repo.loadSubscription(url.trim()) }
-                .onSuccess { config ->
+            runCatching { repo.loadSubscriptions(url) }
+                .onSuccess { (config, failed) ->
                     val savedKey = settings.siteKeyFlow.first()
                     val supported = config.sites.filter { it.supported }
                     val site = supported.firstOrNull { it.key == savedKey } ?: supported.firstOrNull()
@@ -67,7 +70,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             config = config, loadingConfig = false,
                             message = "已加载：${supported.size} 个可用片源，${config.lives.size} 个直播源" +
-                                (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个爬虫源暂不支持）" else "" },
+                                (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个爬虫源暂不支持）" else "" } +
+                                if (failed.isNotEmpty()) "；${failed.size} 个订阅加载失败（详见日志）" else "",
                         )
                     }
                     site?.let { selectSite(it) }
@@ -80,14 +84,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun selectSite(site: Site) {
         _state.update {
             it.copy(site = site, categories = emptyList(), categoryId = null, videos = emptyList(),
-                page = 1, pageCount = 1, searchKeyword = null, selectedVod = null)
+                page = 1, pageCount = 1, searchKeyword = null, vodStack = emptyList())
         }
         viewModelScope.launch { settings.setSiteKey(site.key) }
         videoJob?.cancel()
         videoJob = viewModelScope.launch {
             _state.update { it.copy(loadingVideos = true) }
-            runCatching { repo.categories(site) }.onSuccess { page ->
-                _state.update { it.copy(categories = page.categories) }
+            val home = runCatching { repo.categories(site) }
+            home.onSuccess { page -> _state.update { it.copy(categories = page.categories) } }
+            if (site.type == Site.PLUGIN) {
+                // A plugin's home() already gave page 1; with no items there, open its first category.
+                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, message = "插件加载失败：${e.message}") } }
+                val page = home.getOrNull() ?: return@launch
+                if (page.videos.isEmpty() && page.categories.isNotEmpty()) {
+                    _state.update { it.copy(categoryId = page.categories.first().id) }
+                    loadPage(1)
+                } else _state.update { it.copy(videos = page.videos, page = 1, pageCount = 1, loadingVideos = false) }
+                return@launch
             }
             loadPage(1)
         }
@@ -131,18 +144,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openVod(vod: Vod) {
-        _state.update { it.copy(selectedVod = vod) }
+        _state.update { it.copy(vodStack = it.vodStack + vod) }
         if (vod.sources.isNotEmpty()) return
         val site = _state.value.site ?: return
         viewModelScope.launch {
             _state.update { it.copy(loadingDetail = true) }
             runCatching { repo.detail(site, vod.id) }
-                .onSuccess { d -> _state.update { it.copy(selectedVod = d ?: vod, loadingDetail = false) } }
+                .onSuccess { d -> replaceTop(vod) { d?.withListHints(vod) ?: vod }; _state.update { it.copy(loadingDetail = false) } }
                 .onFailure { e -> _state.update { it.copy(loadingDetail = false, message = "详情加载失败：${e.message}") } }
         }
     }
 
-    fun closeVod() = _state.update { it.copy(selectedVod = null) }
+    /** Next page of a plugin list-mode detail. */
+    fun loadMoreChildren() {
+        val s = _state.value
+        val vod = s.selectedVod ?: return
+        val site = s.site ?: return
+        val next = vod.nextPage ?: return
+        if (s.loadingDetail) return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingDetail = true) }
+            runCatching { repo.detail(site, vod.id, next, vod.nextCursor) }
+                .onSuccess { d ->
+                    val added = d?.children.orEmpty().filter { c -> vod.children.none { it.id == c.id } }
+                    // Stop paging when a page brings nothing new (guards against plugins that always say hasMore).
+                    replaceTop(vod) { it.copy(children = it.children + added, nextPage = d?.nextPage?.takeIf { added.isNotEmpty() }, nextCursor = d?.nextCursor) }
+                    _state.update { it.copy(loadingDetail = false) }
+                }
+                .onFailure { e -> _state.update { it.copy(loadingDetail = false, message = "加载失败：${e.message}") } }
+        }
+    }
+
+    private fun replaceTop(old: Vod, f: (Vod) -> Vod) = _state.update { st ->
+        val i = st.vodStack.lastIndexOf(old)
+        if (i < 0) st else st.copy(vodStack = st.vodStack.toMutableList().also { it[i] = f(old) })
+    }
+
+    /** A plugin detail may omit title/cover; keep what the list item showed. */
+    private fun Vod.withListHints(item: Vod) = copy(name = name.ifBlank { item.name }, pic = pic.ifBlank { item.pic },
+        picHeaders = picHeaders.ifEmpty { item.picHeaders }, remarks = remarks.ifBlank { item.remarks })
+
+    /** Asks the plugin for the episode's stream, then plays it. */
+    fun playPlugin(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
+        val pluginId = vod.pluginId ?: return
+        val ep = source.episodes.getOrNull(index) ?: return
+        viewModelScope.launch {
+            runCatching {
+                val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
+                val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
+                else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
+            }.onFailure { e -> _state.update { it.copy(message = "播放失败：${e.message}") } }
+        }
+    }
+
+    fun closeVod() = _state.update { it.copy(vodStack = it.vodStack.dropLast(1)) }
 
     fun selectLive(source: LiveSource) {
         viewModelScope.launch {

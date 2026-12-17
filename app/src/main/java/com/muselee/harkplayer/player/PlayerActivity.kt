@@ -102,7 +102,12 @@ class PlayerActivity : ComponentActivity() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val http = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.USER_AGENT)
+        // Request headers a source needs (plugin streams: Referer / User-Agent / Cookie ...).
+        val headers = intent.getStringArrayExtra(PlayerLauncher.EXTRA_HEADERS).orEmpty()
+            .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }.toMutableMap()
+        intent.getStringExtra(PlayerLauncher.EXTRA_REFERER)?.takeIf { it.isNotBlank() }?.let { headers.putIfAbsent("Referer", it) }
+        val ua = headers.keys.firstOrNull { it.equals("User-Agent", true) }?.let { headers.remove(it) }
+        val http = OkHttpDataSource.Factory(Http.client).setUserAgent(ua ?: Http.USER_AGENT).setDefaultRequestProperties(headers)
         val dataSource = DefaultDataSource.Factory(this, http)
 
         return ExoPlayer.Builder(this, renderers)

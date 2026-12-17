@@ -1,0 +1,166 @@
+package com.muselee.harkplayer.plugin
+
+import com.muselee.harkplayer.data.Http
+import com.muselee.harkplayer.data.Site
+import com.muselee.harkplayer.data.SubscriptionConfig
+import com.muselee.harkplayer.data.Vod
+import com.muselee.harkplayer.data.VodPage
+import com.muselee.harkplayer.log.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Installed idj1 JS plugins: install/update from subscriptions or single bundles, per-plugin settings, cookie jar
+ * and storage under files/plugins/<id>/, and the video calls (home/category/search/detail/play) the UI uses.
+ */
+object Plugins {
+    private const val TAG = "Plugin"
+    private var root: File? = null
+    private val bundles = ConcurrentHashMap<String, PluginBundle>()
+    private val hosts = ConcurrentHashMap<String, PluginHost>()
+    private val runtimes = ConcurrentHashMap<String, PluginRuntime>()
+
+    fun init(filesDir: File) { root = File(filesDir, "plugins") }
+
+    private fun dirOf(id: String) = File(root ?: throw IllegalStateException("Plugins.init not called"), id.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+
+    // ---- install ----
+
+    /**
+     * idj1 subscription `{name, plugins:[...], cms:[...]}`: installs every listed plugin (keeping the installed copy
+     * when a download fails), and maps `cms` entries to MacCMS sites.
+     */
+    suspend fun loadSubscription(o: JsonObject, url: String, fetch: suspend (String) -> String): SubscriptionConfig {
+        val sub = PluginFormat.parseSubscription(o, url)
+        val sites = mutableListOf<Site>()
+        for (e in sub.plugins) {
+            if (e.adult) { AppLog.i(TAG, "跳过成人插件 ${e.name}（本 App 不显示成人内容）"); continue }
+            val b = runCatching { installFrom(e.manifest, fetch) }.getOrElse { err ->
+                AppLog.w(TAG, "插件 ${e.name} 安装/更新失败：${err.message}")
+                installed(e.id)?.also { AppLog.i(TAG, "插件 ${e.name} 使用已安装的 v${it.manifest.version}") }
+            } ?: continue
+            sites += site(b)
+        }
+        sub.cms.filterNot { it.adult }.forEach { sites += Site("cms:${it.api}", it.name, 1, it.api, true) }
+        AppLog.i(TAG, "订阅「${sub.name}」：${sites.size} 个片源")
+        return SubscriptionConfig(sites, emptyList())
+    }
+
+    /** A bundle (`.idjplugin` / `.pandaplugin`) or a bare manifest.json whose entry script sits next to it. */
+    suspend fun installFrom(url: String, fetch: suspend (String) -> String): PluginBundle {
+        val text = fetch(url)
+        val o = runCatching { PluginFormat.json.parseToJsonElement(text.trim().removePrefix("\uFEFF")) as JsonObject }
+            .getOrElse { throw PluginException("E_INSTALL", "插件地址返回的不是 JSON") }
+        return when (PluginFormat.detect(o)) {
+            PluginFormat.Kind.BUNDLE -> install(text)
+            PluginFormat.Kind.MANIFEST -> {
+                val entry = (o["entry"] as? JsonPrimitive)?.content ?: throw PluginException("E_INSTALL", "manifest 缺少 entry")
+                install(PluginFormat.bundleText(o, fetch(PluginFormat.resolve(url, entry))))
+            }
+            else -> throw PluginException("E_INSTALL", "不是 idj1 插件包")
+        }
+    }
+
+    fun install(text: String): PluginBundle {
+        val b = PluginFormat.parseBundle(text)
+        val m = b.manifest
+        if (m.integrity.isEmpty()) AppLog.w(TAG, "${m.name}：没有 integrity 校验值，按未签名插件安装")
+        if (m.cloudflare) AppLog.w(TAG, "${m.name}：声明了 Cloudflare 过验证，本 App 不支持，遇到验证时请求会失败")
+        m.settings.filter { it.type !in setOf("text", "secret", "select") }.forEach { AppLog.w(TAG, "${m.name}：设置 ${it.key} 的类型 ${it.type} 未知，按文本输入处理") }
+        if (m.capabilities.any { it !in SUPPORTED }) AppLog.i(TAG, "${m.name}：这些能力本 App 不使用：${m.capabilities.filter { it !in SUPPORTED }}")
+        val dir = dirOf(m.id).apply { mkdirs() }
+        if (bundles[m.id]?.raw != text) { drop(m.id); File(dir, "bundle.json").writeText(text) }
+        bundles[m.id] = b
+        AppLog.i(TAG, "已安装 ${m.name} v${m.version}（${m.type}）")
+        return b
+    }
+
+    fun installed(id: String): PluginBundle? = bundles[id] ?: runCatching {
+        PluginFormat.parseBundle(File(dirOf(id), "bundle.json").readText()).also { bundles[id] = it }
+    }.getOrNull()
+
+    fun site(b: PluginBundle) = Site("plugin:${b.manifest.id}", b.manifest.name, Site.PLUGIN, b.manifest.id,
+        "search" in b.manifest.capabilities)
+
+    fun manifest(id: String) = installed(id)?.manifest
+
+    // ---- settings (files/plugins/<id>/settings.json) ----
+
+    fun settings(id: String): Map<String, String> = runCatching {
+        (PluginFormat.json.parseToJsonElement(File(dirOf(id), "settings.json").readText()) as JsonObject)
+            .mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }
+    }.getOrDefault(emptyMap())
+
+    fun setSetting(id: String, key: String, value: String) {
+        val all = settings(id) + (key to value)
+        File(dirOf(id).apply { mkdirs() }, "settings.json").writeText(JsonObject(all.mapValues { JsonPrimitive(it.value) }).toString())
+        // host.settings is read when the script loads.
+        runtimes.remove(id)?.close()
+    }
+
+    // ---- runtime ----
+
+    fun host(id: String): PluginHost = hosts.getOrPut(id) {
+        val b = installed(id) ?: throw PluginException("E_INTERNAL", "插件 $id 未安装")
+        PluginHost(b.manifest, dirOf(id), { settings(id) }, { AppLog.i("$TAG:${b.manifest.name}", it) }, Http.client)
+    }
+
+    private fun drop(id: String) { runtimes.remove(id)?.close(); hosts.remove(id) }
+
+    private fun runtime(id: String): PluginRuntime {
+        runtimes[id]?.takeIf { !it.dead }?.let { return it }
+        val b = installed(id) ?: throw PluginException("E_INTERNAL", "插件 $id 未安装")
+        return synchronized(this) {
+            runtimes[id]?.takeIf { !it.dead } ?: PluginRuntime(b, host(id)).also { runtimes[id] = it }
+        }
+    }
+
+    suspend fun has(id: String, fn: String): Boolean = withContext(Dispatchers.IO) { runCatching { runtime(id).has(fn) }.getOrDefault(false) }
+
+    suspend fun call(id: String, fn: String, arg: Map<String, JsonElement> = emptyMap()): JsonObject = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        try {
+            val r = runtime(id).call(fn, JsonObject(arg))
+            AppLog.d(TAG, "$id.$fn 用时 ${System.currentTimeMillis() - started}ms")
+            r as? JsonObject ?: JsonObject(emptyMap())
+        } catch (e: PluginException) {
+            AppLog.w(TAG, "$id.$fn 失败：${e.code} ${e.message}")
+            throw e
+        }
+    }
+
+    // ---- video ----
+
+    suspend fun home(id: String): VodPage = PluginVideo.page(call(id, "home"), id, 1)
+
+    suspend fun category(id: String, categoryId: String, page: Int): VodPage =
+        PluginVideo.page(call(id, "category", mapOf("id" to JsonPrimitive(categoryId), "page" to JsonPrimitive(page), "filters" to JsonObject(emptyMap()))), id, page)
+
+    suspend fun search(id: String, keyword: String, page: Int): VodPage =
+        PluginVideo.page(call(id, "search", mapOf("keyword" to JsonPrimitive(keyword), "page" to JsonPrimitive(page))), id, page)
+
+    suspend fun detail(id: String, vodId: String, page: Int = 1, cursor: String? = null): Vod {
+        val arg = mutableMapOf<String, JsonElement>("id" to JsonPrimitive(vodId), "page" to JsonPrimitive(page))
+        cursor?.let { arg["cursor"] = JsonPrimitive(it) }
+        val type = manifest(id)?.type ?: "video"
+        val o = try { call(id, "detail", arg) } catch (e: PluginException) {
+            // A live plugin may not implement detail: the item plays directly.
+            if (type == "live" && e.code == "E_UNSUPPORTED") JsonObject(emptyMap()) else throw e
+        }
+        return PluginVideo.detail(o, id, vodId, type, page)
+    }
+
+    suspend fun play(id: String, line: String, episodeId: String, vodId: String): List<PluginStream> {
+        val o = call(id, "play", mapOf("line" to JsonPrimitive(line), "episodeId" to JsonPrimitive(episodeId), "id" to JsonPrimitive(vodId)))
+        listOf("subtitles", "danmaku", "skip").filter { o[it] != null }.takeIf { it.isNotEmpty() }
+            ?.let { AppLog.i(TAG, "$id.play 返回了 $it，本 App 暂不支持，已忽略") }
+        return PluginVideo.streams(o).ifEmpty { throw PluginException("E_PARSE", "插件没有返回可播放的地址") }
+    }
+
+    private val SUPPORTED = setOf("home", "category", "search", "detail", "play", "authQrStart", "authQrPoll", "accountProfile", "accountLogout")
+}

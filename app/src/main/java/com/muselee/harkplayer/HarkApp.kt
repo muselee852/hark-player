@@ -22,6 +22,7 @@ class HarkApp : Application() {
         DownloadCenter.init(this)
         PikPak.init(this)
         QuarkAccount.init(this)
+        com.muselee.harkplayer.plugin.Plugins.init(filesDir)
         // Files restored/saved into the PikPak or Quark drive only to get a link are removed for good.
         AppScope.launch { PikPak.deleteTemp() }
         AppScope.launch { QuarkAccount.refresh(); QuarkAccount.deleteTemp() }

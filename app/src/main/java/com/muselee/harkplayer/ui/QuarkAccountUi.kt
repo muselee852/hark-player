@@ -131,7 +131,7 @@ private fun SpeedSettings() {
     }
 }
 
-private fun qrBitmap(content: String, size: Int = 480): Bitmap {
+internal fun qrBitmap(content: String, size: Int = 480): Bitmap {
     val m = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
     val px = IntArray(size * size) { if (m.get(it % size, it / size)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
