@@ -27,4 +27,35 @@ class RepositoryTest {
         val config = repo.loadSubscription("https://host/dir/a.json")
         assertEquals("https://host/dir/api.php", config.sites.single().api)
     }
+
+    private val repos = mapOf(
+        "https://h/store.json" to """{"storeHouse":[{"sourceName":"仓一","sourceUrl":"https://h/urls.json"}]}""",
+        "https://h/urls.json" to """{"urls":[{"name":"线路一","url":"https://h/one.json"},{"name":"线路二","url":"https://h/two.json"}]}""",
+        "https://h/one.json" to """{"sites":[{"key":"k1","name":"一","type":1,"api":"https://cms/one"}]}""",
+        "https://h/two.json" to """{"sites":[{"key":"k2","name":"二","type":1,"api":"https://cms/two"}]}""",
+    )
+
+    @Test
+    fun multiRepoWithoutRememberedChoiceOnlyOffersChoices() = runTest {
+        val (config, failed) = Repository { repos.getValue(it) }.loadSubscriptions("https://h/store.json")
+        assertEquals(emptyList<String>(), failed)
+        assertEquals(emptyList<Site>(), config.sites)
+        assertEquals(listOf("仓一"), config.choices.map { it.name })
+    }
+
+    @Test
+    fun multiRepoFollowsRememberedChoicesThroughStoreHouseAndUrls() = runTest {
+        val picks = mapOf("https://h/store.json" to "https://h/urls.json", "https://h/urls.json" to "https://h/two.json")
+        val (config, _) = Repository { repos.getValue(it) }.loadSubscriptions("https://h/store.json") { picks[it] }
+        assertEquals(listOf("k2"), config.sites.map { it.key })
+        assertEquals(listOf("仓一", "线路一", "线路二"), config.choices.map { it.name })
+        assertEquals(listOf("https://h/urls.json", "https://h/two.json"), config.chosen)
+    }
+
+    @Test
+    fun staleRememberedChoiceIsIgnored() = runTest {
+        val (config, _) = Repository { repos.getValue(it) }.loadSubscriptions("https://h/urls.json") { "https://h/gone.json" }
+        assertEquals(emptyList<Site>(), config.sites)
+        assertEquals(2, config.choices.size)
+    }
 }

@@ -61,7 +61,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(subscriptionUrl = url, loadingConfig = true, message = null) }
             if (save) settings.setSubscriptionUrl(url)
-            runCatching { repo.loadSubscriptions(url) }
+            val picks = settings.subChoices()
+            runCatching { repo.loadSubscriptions(url) { picks[it] } }
                 .onSuccess { (config, failed) ->
                     val savedKey = settings.siteKeyFlow.first()
                     val supported = config.sites.filter { it.supported }
@@ -69,8 +70,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             config = config, loadingConfig = false,
-                            message = "已加载：${supported.size} 个可用片源，${config.lives.size} 个直播源" +
-                                (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个爬虫源暂不支持）" else "" } +
+                            message = if (config.sites.isEmpty() && config.lives.isEmpty() && config.choices.isNotEmpty()) "这是多仓订阅，请先选择一个仓库/线路" else "已加载：${supported.size} 个可用片源，${config.lives.size} 个直播源" +
+                                (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个片源暂不支持，详见日志）" else "" } +
                                 if (failed.isNotEmpty()) "；${failed.size} 个订阅加载失败（详见日志）" else "",
                         )
                     }
@@ -92,9 +93,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(loadingVideos = true) }
             val home = runCatching { repo.categories(site) }
             home.onSuccess { page -> _state.update { it.copy(categories = page.categories) } }
-            if (site.type == Site.PLUGIN) {
-                // A plugin's home() already gave page 1; with no items there, open its first category.
-                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, message = "插件加载失败：${e.message}") } }
+            if (site.type == Site.PLUGIN || site.isSpider) {
+                // A plugin's / spider's home already gave page 1; with no items there, open its first category.
+                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, message = "片源加载失败：${e.message}") } }
                 val page = home.getOrNull() ?: return@launch
                 if (page.videos.isEmpty() && page.categories.isNotEmpty()) {
                     _state.update { it.copy(categoryId = page.categories.first().id) }
@@ -195,6 +196,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
                 com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
             }.onFailure { e -> _state.update { it.copy(message = "播放失败：${e.message}") } }
+        }
+    }
+
+    /** Picks a sub-config of a multi-repo subscription (remembered) and reloads. */
+    fun chooseSub(choice: com.muselee.harkplayer.data.SubChoice) {
+        viewModelScope.launch {
+            settings.setSubChoice(choice.parent, choice.url)
+            loadSubscription(_state.value.subscriptionUrl, save = false)
+        }
+    }
+
+    /** Plays an episode: plugin play(), spider playerContent (+ 解析 / sniff), or the url itself. */
+    fun playEpisode(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
+        val site = _state.value.site
+        when {
+            vod.pluginId != null -> playPlugin(context, vod, source, index)
+            site != null && site.isSpider -> playSpider(context, site, vod, source, index)
+            else -> com.muselee.harkplayer.player.PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index)
+        }
+    }
+
+    private fun playSpider(context: android.content.Context, site: Site, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
+        val ep = source.episodes.getOrNull(index) ?: return
+        val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
+        viewModelScope.launch {
+            runCatching {
+                when (val t = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())) {
+                    is com.muselee.harkplayer.spider.PlayTarget.Sniff -> SniffActivity.autoplay(context, title, t.url, t.headers)
+                    is com.muselee.harkplayer.spider.PlayTarget.Direct ->
+                        if (t.url.startsWith("http://127.0.0.1")) {
+                            // The spider's local proxy: content type unknown from the url, so mpv probes it.
+                            com.muselee.harkplayer.player.PlayerLauncher.playlist(context, title, listOf(title), listOf(t.url), 0, mpv = true, headers = t.headers)
+                        } else com.muselee.harkplayer.player.PluginPlayback.play(context, title,
+                            com.muselee.harkplayer.plugin.PluginStream(title, t.url, com.muselee.harkplayer.plugin.PluginVideo.format("", t.url), t.headers, null, emptyList()),
+                            null, trusted = true)
+                    is com.muselee.harkplayer.spider.PlayTarget.Parsed -> error("unreachable")
+                }
+            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(message = "播放失败：${e.message}") } }
         }
     }
 

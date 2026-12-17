@@ -1,8 +1,9 @@
 package com.muselee.harkplayer.data
 
 /**
- * One VOD site: type 0 (XML) / 1 (JSON) MacCMS APIs from a TVBox-style subscription, or [PLUGIN] (an idj1 JS
- * plugin, [api] = plugin id).
+ * One VOD site: type 0 (XML) / 1 (JSON) MacCMS APIs from a TVBox-style subscription, type 3 spiders (a catvod /
+ * drpy JS file, or `csp_Name` in the spider [jar]), or [PLUGIN] (an idj1 JS plugin, [api] = plugin id).
+ * [ext]: the spider's init argument (text, or a JSON object as text).
  */
 data class Site(
     val key: String,
@@ -10,15 +11,43 @@ data class Site(
     val type: Int,
     val api: String,
     val searchable: Boolean,
+    val ext: String = "",
+    val jar: String = "",
 ) {
-    val supported: Boolean get() = type == PLUGIN || ((type == 0 || type == 1) && api.startsWith("http"))
+    val isJsSpider: Boolean get() = type == 3 && api.substringBefore('?').endsWith(".js")
+    val isJarSpider: Boolean get() = type == 3 && api.startsWith("csp_") && jar.isNotBlank()
+    val isSpider: Boolean get() = isJsSpider || isJarSpider
+    val supported: Boolean get() = type == PLUGIN || isSpider || ((type == 0 || type == 1) && api.startsWith("http"))
+
+    /** Why an unsupported site cannot be used (for the log). */
+    val unsupportedReason: String get() = when {
+        supported -> ""
+        api.substringBefore('?').endsWith(".py") -> "Python 爬虫本 App 不支持"
+        type == 3 && api.startsWith("csp_") -> "没有 spider jar"
+        else -> "type $type 本 App 不支持"
+    }
 
     companion object { const val PLUGIN = 100 }
 }
 
+/** A `parses` entry: type 0 = web page sniffed in a WebView, 1 = JSON api returning the real url. [flags]: play flags it is for. */
+data class Parse(val name: String, val type: Int, val url: String, val flags: List<String> = emptyList(),
+                 val headers: Map<String, String> = emptyMap())
+
+/** One entry of a multi-repo config (`urls` / `storeHouse`): the user picks which sub-config to load. */
+data class SubChoice(val name: String, val url: String, val parent: String = "")
+
 data class LiveSource(val name: String, val url: String)
 
-data class SubscriptionConfig(val sites: List<Site>, val lives: List<LiveSource>)
+data class SubscriptionConfig(
+    val sites: List<Site>,
+    val lives: List<LiveSource>,
+    val parses: List<Parse> = emptyList(),
+    /** Set when the url was a multi-repo list instead of a config. */
+    val choices: List<SubChoice> = emptyList(),
+    /** Urls of the choices that were followed to get [sites]. */
+    val chosen: List<String> = emptyList(),
+)
 
 data class Category(val id: String, val name: String)
 

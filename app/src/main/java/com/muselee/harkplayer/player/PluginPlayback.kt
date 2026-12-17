@@ -21,10 +21,11 @@ import okhttp3.Request
  * files start and seek fast; otherwise it is played directly. mkv & co. open in mpv as elsewhere.
  */
 object PluginPlayback {
-    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?) {
+    /** [trusted]: a TVBox spider's stream (no idj1 sandbox; LAN addresses such as a home media server are fine). */
+    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false) {
         val url = stream.url.toHttpUrlOrNull() ?: throw PluginException("E_PARSE", "播放地址无效")
-        val tag = "Plugin:${manifest?.name.orEmpty()}"
-        withContext(Dispatchers.IO) {
+        val tag = if (trusted) "Spider" else "Plugin:${manifest?.name.orEmpty()}"
+        if (!trusted) withContext(Dispatchers.IO) {
             if (PluginHost.resolvesToPrivate(url.host)) throw PluginException("E_PERMISSION", "播放地址指向本机/内网，已拦截")
         }
         if (manifest != null && !manifest.media.allows(url.host)) AppLog.w(tag, "播放域名 ${url.host} 不在 permissions.media 里，仍尝试播放")

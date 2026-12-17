@@ -57,7 +57,6 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import com.muselee.harkplayer.data.Vod
-import com.muselee.harkplayer.player.PlayerLauncher
 
 @Composable
 fun VodScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSettings: () -> Unit) {
@@ -80,12 +79,20 @@ fun VodScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSetting
         return
     }
 
+    if (config.sites.isEmpty() && config.choices.isNotEmpty()) {
+        Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("这是多仓订阅，选择一个仓库/线路：", style = MaterialTheme.typography.titleMedium)
+            config.choices.forEach { c -> OutlinedButton(onClick = { vm.chooseSub(c) }, modifier = Modifier.fillMaxWidth()) { Text(c.name, maxLines = 1) } }
+        }
+        return
+    }
     Column(modifier.fillMaxSize()) {
+        if (config.choices.isNotEmpty()) ChoiceBar(config, vm)
         SiteAndSearchBar(state, vm)
         if (state.searchKeyword == null && state.categories.isNotEmpty()) {
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(selected = state.categoryId == null, onClick = { vm.selectCategory(null) }, label = { Text(if (state.site?.type == com.muselee.harkplayer.data.Site.PLUGIN) "首页" else "最新") }) }
+                item { FilterChip(selected = state.categoryId == null, onClick = { vm.selectCategory(null) }, label = { Text(if (state.site?.type == com.muselee.harkplayer.data.Site.PLUGIN || state.site?.isSpider == true) "首页" else "最新") }) }
                 items(state.categories, key = { it.id }) { c ->
                     FilterChip(selected = state.categoryId == c.id, onClick = { vm.selectCategory(c.id) }, label = { Text(c.name) })
                 }
@@ -109,6 +116,23 @@ fun VodScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSetting
                         state.videos.isEmpty() -> Text("没有内容")
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Multi-repo subscription: which sub-config is loaded, and a menu to switch. */
+@Composable
+private fun ChoiceBar(config: com.muselee.harkplayer.data.SubscriptionConfig, vm: MainViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    val current = config.choices.lastOrNull { it.url in config.chosen }
+    Box(Modifier.padding(horizontal = 12.dp)) {
+        OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("仓库/线路：${current?.name ?: "选择"}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            config.choices.forEach { c ->
+                DropdownMenuItem(text = { Text((if (c.url in config.chosen) "✓ " else "") + c.name) }, onClick = { menu = false; vm.chooseSub(c) })
             }
         }
     }
@@ -211,10 +235,7 @@ private fun VodDetail(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: M
         }
         val source = vod.sources.getOrNull(sourceIndex)
         if (source != null) {
-            FlowEpisodes(source.episodes.map { it.name }) { index ->
-                if (vod.pluginId != null) vm.playPlugin(context, vod, source, index)
-                else PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index)
-            }
+            FlowEpisodes(source.episodes.map { it.name }) { index -> vm.playEpisode(context, vod, source, index) }
         }
     }
 }

@@ -32,7 +32,9 @@ class SubscriptionParserTest {
         assertTrue(config.sites[0].supported)
         assertTrue(config.sites[0].searchable)
         assertTrue(config.sites[1].supported)
-        assertFalse("jar spider sites are not supported", config.sites[2].supported)
+        assertTrue("csp_ sites run from the config's spider jar", config.sites[2].supported)
+        assertEquals("csp_Demo", config.sites[2].api)
+        assertEquals("https://example.com/a.jar", config.sites[2].jar)
         assertEquals(1, config.lives.size)
         assertEquals("https://live.example.com/tv.m3u", config.lives[0].url)
     }
@@ -74,5 +76,59 @@ class SubscriptionParserTest {
     @Test(expected = SubscriptionException::class)
     fun rejectsNonJson() {
         SubscriptionParser.parse("<html>not a config</html>", baseUrl = null)
+    }
+
+    @Test
+    fun readsType3JsSpiderWithObjectExt() {
+        val text = """{"sites":[
+            {"key":"drpy","name":"D","type":3,"api":"./lib/drpy2.min.js","ext":"./js/site.js"},
+            {"key":"cat","name":"C","type":3,"api":"https://h/cat.js","ext":{"box":"x","n":1}},
+            {"key":"py","name":"P","type":3,"api":"https://h/spider.py"}]}"""
+        val sites = SubscriptionParser.parse(text, baseUrl = "https://example.com/dir/config.json").sites
+        assertEquals("https://example.com/dir/lib/drpy2.min.js", sites[0].api)
+        assertEquals("https://example.com/dir/js/site.js", sites[0].ext)
+        assertTrue(sites[0].isJsSpider && sites[0].supported)
+        assertEquals("""{"box":"x","n":1}""", sites[1].ext)
+        assertFalse(sites[2].supported)
+        assertEquals("Python 爬虫本 App 不支持", sites[2].unsupportedReason)
+    }
+
+    @Test
+    fun keepsMd5SuffixAndImgPrefixOfJarAndLetsSiteJarWin() {
+        val text = """{"spider":"img+./x.png;md5;abc123","sites":[
+            {"key":"a","name":"A","type":3,"api":"csp_A"},
+            {"key":"b","name":"B","type":3,"api":"csp_B","jar":"https://j/b.jar;md5;ff"},
+            {"key":"c","name":"C","type":3,"api":"csp_C","jar":""}]}"""
+        val sites = SubscriptionParser.parse(text, baseUrl = "https://example.com/dir/c.json").sites
+        assertEquals("img+https://example.com/dir/x.png;md5;abc123", sites[0].jar)
+        assertEquals("https://j/b.jar;md5;ff", sites[1].jar)
+        assertEquals("img+https://example.com/dir/x.png;md5;abc123", sites[2].jar)
+    }
+
+    @Test
+    fun jarSiteWithoutAnyJarIsUnsupported() {
+        val site = SubscriptionParser.parse("""{"sites":[{"key":"a","name":"A","type":3,"api":"csp_A"}]}""", null).sites.single()
+        assertFalse(site.supported)
+        assertEquals("没有 spider jar", site.unsupportedReason)
+    }
+
+    @Test
+    fun readsParses() {
+        val text = """{"sites":[],"parses":[
+            {"name":"Json","type":1,"url":"https://jx.example.com/?url=","ext":{"flag":["qq","iqiyi"],"header":{"User-Agent":"UA"}}},
+            {"name":"Web","type":0,"url":"https://web.example.com/?v="}]}"""
+        val p = SubscriptionParser.parse(text, null).parses
+        assertEquals(2, p.size)
+        assertEquals(Parse("Json", 1, "https://jx.example.com/?url=", listOf("qq", "iqiyi"), mapOf("User-Agent" to "UA")), p[0])
+        assertEquals(0, p[1].type)
+    }
+
+    @Test
+    fun readsMultiRepoUrlsAndStoreHouse() {
+        val urls = SubscriptionParser.parse("""{"urls":[{"name":"线路一","url":"./one.json"},{"url":"https://h/two.json"}]}""", "https://h/dir/m.json")
+        assertTrue(urls.sites.isEmpty())
+        assertEquals(listOf(SubChoice("线路一", "https://h/dir/one.json", "https://h/dir/m.json"), SubChoice("https://h/two.json", "https://h/two.json", "https://h/dir/m.json")), urls.choices)
+        val store = SubscriptionParser.parse("""{"storeHouse":[{"sourceName":"仓一","sourceUrl":"https://h/repo.json"}]}""", "https://h/s.json")
+        assertEquals(listOf(SubChoice("仓一", "https://h/repo.json", "https://h/s.json")), store.choices)
     }
 }

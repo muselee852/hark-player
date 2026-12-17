@@ -23,19 +23,58 @@ object SubscriptionParser {
             throw SubscriptionException("订阅内容不是有效的 JSON", e)
         } ?: throw SubscriptionException("订阅内容不是 JSON 对象")
 
+        val spider = root.str("spider")?.let { resolveJar(baseUrl, it) }.orEmpty()
         val sites = (root["sites"] as? JsonArray).orEmpty().mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val api = o.str("api") ?: return@mapNotNull null
+            val type = o.int("type") ?: 1
             Site(
                 key = o.str("key") ?: api,
                 name = o.str("name") ?: o.str("key") ?: api,
-                type = o.int("type") ?: 1,
-                api = resolve(baseUrl, api),
+                type = type,
+                // `csp_Name` is a class in the jar, not a path.
+                api = if (type == 3 && api.startsWith("csp_")) api else resolve(baseUrl, api),
                 searchable = (o.int("searchable") ?: 1) != 0,
+                ext = readExt(o["ext"], baseUrl),
+                jar = o.str("jar")?.let { resolveJar(baseUrl, it) } ?: spider,
             )
         }
         val lives = (root["lives"] as? JsonArray).orEmpty().flatMap { el -> readLive(el as? JsonObject, baseUrl) }
-        return SubscriptionConfig(sites, lives)
+        val parses = (root["parses"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val url = o.str("url") ?: return@mapNotNull null
+            val ext = o["ext"] as? JsonObject
+            Parse(o.str("name") ?: url, o.int("type") ?: 0, url,
+                (ext?.get("flag") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+                (ext?.get("header") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap().orEmpty())
+        }
+        // Multi-repo lists: {"urls":[{name,url}]} or {"storeHouse":[{sourceName,sourceUrl}]}.
+        val choices = (root["urls"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val url = o.str("url") ?: return@mapNotNull null
+            SubChoice(o.str("name") ?: url, resolve(baseUrl, url), baseUrl.orEmpty())
+        } + (root["storeHouse"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val url = o.str("sourceUrl") ?: return@mapNotNull null
+            SubChoice(o.str("sourceName") ?: url, resolve(baseUrl, url), baseUrl.orEmpty())
+        }
+        return SubscriptionConfig(sites, lives, parses, choices)
+    }
+
+    /** `ext` is text (often a url to a rule file) or an object, kept as JSON text. Relative paths resolve like `api`. */
+    private fun readExt(e: JsonElement?, baseUrl: String?): String = when (e) {
+        null, is kotlinx.serialization.json.JsonNull -> ""
+        is JsonPrimitive -> e.contentOrNull.orEmpty().let { if (it.startsWith("./") || it.startsWith("../")) resolve(baseUrl, it) else it }
+        else -> e.toString()
+    }
+
+    /** `url;md5;hash`, `img+url`: only the url part is resolved, the markers are kept. */
+    private fun resolveJar(baseUrl: String?, spec: String): String {
+        val img = spec.startsWith("img+")
+        val body = spec.removePrefix("img+")
+        val url = body.substringBefore(";md5;")
+        val rest = body.substring(url.length)
+        return (if (img) "img+" else "") + resolve(baseUrl, url) + rest
     }
 
     private fun readLive(o: JsonObject?, baseUrl: String?): List<LiveSource> {

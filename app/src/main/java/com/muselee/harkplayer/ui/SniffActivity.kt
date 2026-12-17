@@ -53,6 +53,9 @@ class SniffActivity : ComponentActivity() {
     }
 
     private val found = mutableStateListOf<Found>()
+    /** Opened for a 解析 / spider play page: play the first video found and close. */
+    private var autoplayTitle: String? = null
+    @Volatile private var played = false
     private val address = mutableStateOf("")
     private var web: WebView? = null
 
@@ -70,7 +73,7 @@ class SniffActivity : ComponentActivity() {
                                 placeholder = { Text("输入网址") }, modifier = Modifier.weight(1f))
                             Button(onClick = { load(address.value) }, modifier = Modifier.padding(start = 8.dp)) { Text("打开") }
                         }
-                        AndroidView(factory = { ctx -> WebView(ctx).apply { setup(this); web = this } }, modifier = Modifier.weight(1f).fillMaxWidth())
+                        AndroidView(factory = { ctx -> WebView(ctx).apply { setup(this); web = this; startAutoplay(this) } }, modifier = Modifier.weight(1f).fillMaxWidth())
                         Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("嗅探到 ${found.size} 个视频", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -132,6 +135,12 @@ class SniffActivity : ComponentActivity() {
                             found += Found(url, headers, page.second)
                             AppLog.i("Sniff", "嗅探到 $url")
                         }
+                        val title = autoplayTitle
+                        if (title != null && !played) {
+                            played = true
+                            PlayerLauncher.playlist(this@SniffActivity, title, listOf(title), listOf(url), 0, headers = headers)
+                            finish()
+                        }
                     }
                 }
                 return null
@@ -140,6 +149,18 @@ class SniffActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) { address.value = url }
         }
         w.loadUrl("about:blank")
+    }
+
+    private fun startAutoplay(w: WebView) {
+        val url = intent.getStringExtra(EXTRA_URL) ?: return
+        autoplayTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "视频" }
+        val headers = intent.getStringArrayExtra(EXTRA_HEADERS).orEmpty()
+            .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }.toMutableMap()
+        headers.keys.firstOrNull { it.equals("User-Agent", true) }?.let { w.settings.userAgentString = headers.remove(it) }
+        address.value = url
+        AppLog.i("Sniff", "解析/嗅探 $url")
+        w.loadUrl(url, headers)
+        w.postDelayed({ if (!played && !isFinishing) toast(this, "30 秒内没有嗅探到视频，可在页面里点播放试试") }, 30_000)
     }
 
     private fun <T> runOnUiThreadResult(default: T, block: () -> T): T {
@@ -153,6 +174,17 @@ class SniffActivity : ComponentActivity() {
     override fun onDestroy() { web?.destroy(); web = null; super.onDestroy() }
 
     companion object {
+        private const val EXTRA_URL = "sniff_url"
+        private const val EXTRA_TITLE = "sniff_title"
+        private const val EXTRA_HEADERS = "sniff_headers"
+
+        /** Opens [url] (a 解析 or play page) and plays the first video it loads. */
+        fun autoplay(context: android.content.Context, title: String, url: String, headers: Map<String, String>) {
+            context.startActivity(android.content.Intent(context, SniffActivity::class.java)
+                .putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_HEADERS, headers.map { "${it.key}: ${it.value}" }.toTypedArray()))
+        }
+
         private val VIDEO = Regex("""\.(m3u8|mp4|mkv|flv|webm|mov|m4v|avi|wmv|rmvb|ts\.m3u8)(\?|#|$)""", RegexOption.IGNORE_CASE)
         /** Video addresses only; HLS segments (.ts / .m4s) and images are ignored. */
         fun isVideo(url: String): Boolean {
