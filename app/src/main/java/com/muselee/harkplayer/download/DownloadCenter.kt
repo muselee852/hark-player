@@ -125,7 +125,7 @@ object DownloadCenter {
         AppLog.i("Download", "开始：${t.name}")
         val temps = mutableListOf<String>()
         try {
-            fun hls(src: HlsSource) = HlsCache.download(src, t.name) { done, total, bytes ->
+            suspend fun hls(src: HlsSource) = HlsCache.download(src, t.name) { done, total, bytes ->
                 set(t.id) { it.copy(done = bytes, progress = done.toFloat() / total, message = "$done/$total 分片") }
             }.path
             val input: String = when (val src = t.source) {
