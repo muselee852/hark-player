@@ -33,7 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.muselee.harkplayer.ui.theme.Cinema
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -250,7 +254,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
             ) { controls = !controls })
 
             if (controls) {
-                Row(Modifier.fillMaxWidth().background(Color(0x66000000)).safeDrawingPadding().padding(horizontal = 8.dp),
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Cinema.Background.copy(alpha = 0.85f), Color.Transparent))).safeDrawingPadding().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { finish() }) { Text("返回", color = Color.White) }
                     Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f))
@@ -265,7 +269,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
                     }
                     TextButton(onClick = { showInfo = !showInfo }) { Text("信息", color = Color.White) }
                 }
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000))
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Cinema.Background.copy(alpha = 0.9f))))
                     .safeDrawingPadding().padding(horizontal = 16.dp)) {
                     Slider(
                         value = dragging ?: if (duration > 0) (position / duration).toFloat() else 0f,
@@ -296,7 +300,7 @@ class MpvPlayerActivity : ComponentActivity(), MPVLib.EventObserver, SurfaceHold
                     modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp).background(Color(0x99000000)).padding(8.dp))
             }
             error?.let {
-                Column(Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(16.dp)) {
+                Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(Cinema.Card.copy(alpha = 0.95f)).padding(16.dp)) {
                     Text(it, color = Color.White)
                     TextButton(onClick = { play(index) }) { Text("重试") }
                 }

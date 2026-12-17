@@ -1,6 +1,16 @@
 package com.muselee.harkplayer.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.muselee.harkplayer.ui.theme.Cinema
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -49,12 +59,23 @@ fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
-                tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = tab == i, onClick = { tab = i },
-                        icon = { Icon(t.icon, contentDescription = null) }, label = { Text(t.label) },
-                    )
+            // Dark rounded bar floating above the system navigation bar; accent marks the open tab.
+            Box(Modifier.fillMaxWidth().background(Cinema.Background).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                NavigationBar(
+                    containerColor = Cinema.Card, tonalElevation = 0.dp, windowInsets = WindowInsets(0),
+                    modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+                ) {
+                    tabs.forEachIndexed { i, t ->
+                        NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i },
+                            icon = { Icon(t.icon, contentDescription = null) }, label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Cinema.AccentEnd, selectedTextColor = Cinema.AccentEnd,
+                                indicatorColor = Cinema.AccentEnd.copy(alpha = 0.14f),
+                                unselectedIconColor = Cinema.TextMuted, unselectedTextColor = Cinema.TextMuted,
+                            ),
+                        )
+                    }
                 }
             }
         },

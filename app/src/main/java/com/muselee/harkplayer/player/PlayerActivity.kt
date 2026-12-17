@@ -28,6 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.muselee.harkplayer.ui.theme.Cinema
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -246,7 +250,8 @@ class PlayerActivity : ComponentActivity() {
             )
             if (controlsVisible) {
                 Row(
-                    Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Cinema.Background.copy(alpha = 0.85f), Color.Transparent)))
+                        .safeDrawingPadding().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -272,7 +277,7 @@ class PlayerActivity : ComponentActivity() {
                 )
             }
             error?.let {
-                Column(Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(16.dp)) {
+                Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(Cinema.Card.copy(alpha = 0.95f)).padding(16.dp)) {
                     Text(it, color = Color.White)
                     TextButton(onClick = { error = null; exo.prepare(); exo.play() }) { Text("重试") }
                 }
