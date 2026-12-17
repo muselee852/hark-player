@@ -111,15 +111,18 @@ object QuarkShare {
         all.sortedWith(compareByDescending<QuarkFile> { it.isDir }.thenBy { it.name })
     }
 
-    /** ① rich_text/preview (original file, Range-capable) ② video/preview (transcoded stream) as fallback. */
-    suspend fun playUrl(session: Session, file: QuarkFile): String = withContext(Dispatchers.IO) {
-        val q = mapOf("pwd_id" to session.link.pwdId, "stoken" to session.stoken, "fid" to file.fid, "fid_token" to file.fidToken)
-        runCatching { parsePreview(request("$API/share/sharepage/rich_text/preview", q)) }.getOrElse { first ->
-            runCatching {
-                pickVideoPreview(request("$API/share/sharepage/video/preview",
-                    q + mapOf("resolution" to "low,normal,high,super,2k,4k", "supports" to "fmp4,m3u8,dolby_vision")))
-            }.getOrElse { throw first }
-        }
+    private fun query(session: Session, file: QuarkFile) =
+        mapOf("pwd_id" to session.link.pwdId, "stoken" to session.stoken, "fid" to file.fid, "fid_token" to file.fidToken)
+
+    /** rich_text/preview: the ORIGINAL file, Range-capable, no account needed. */
+    suspend fun originalUrl(session: Session, file: QuarkFile): String = withContext(Dispatchers.IO) {
+        parsePreview(request("$API/share/sharepage/rich_text/preview", query(session, file)))
+    }
+
+    /** video/preview: transcoded stream, the last resort. */
+    suspend fun transcodedUrl(session: Session, file: QuarkFile): String = withContext(Dispatchers.IO) {
+        pickVideoPreview(request("$API/share/sharepage/video/preview",
+            query(session, file) + mapOf("resolution" to "low,normal,high,super,2k,4k", "supports" to "fmp4,m3u8,dolby_vision")))
     }
 
     /** Collects every http url in the response; prefers an original-file link, then an m3u8. */

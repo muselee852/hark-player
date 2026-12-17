@@ -68,11 +68,7 @@ object Sources {
     suspend fun resolve(source: MediaSource): Resolved = when (source) {
         is HttpSource -> Resolved(source.url, source.headers)
         is HlsSource -> Resolved(source.url, source.headers)
-        is QuarkSource -> if (QuarkAccount.loggedIn) quarkLoggedIn(source) else {
-            val session = QuarkShare.open(QuarkLink(source.pwdId, source.passcode))
-            val url = QuarkShare.playUrl(session, QuarkFile(source.fid, source.fidToken, "", 0, false))
-            Resolved(url, mapOf("User-Agent" to QuarkShare.USER_AGENT, "Referer" to QuarkShare.REFERER))
-        }
+        is QuarkSource -> quarkShare(source)
         is PikPakSource -> {
             val s = PikPak.openShare(PikLink(source.shareId, "", source.passCode))
             val p = PikPak.play(source.shareId, s.passCodeToken, source.fileId)
@@ -80,6 +76,35 @@ object Sources {
         }
         is PikPakOwnSource -> Resolved(PikPak.ownFileUrl(source.fileId), mapOf("User-Agent" to PikPak.UA))
         is QuarkOwnSource -> quarkOriginal(source.fid, null)
+    }
+
+    /**
+     * Quark share, even when logged in: ① guest rich_text/preview original link (proxy, adaptive connections,
+     * read-ahead) ② logged-in 转存 + /file/download ③ guest transcoded stream.
+     */
+    private suspend fun quarkShare(s: QuarkSource): Resolved {
+        val guest = mapOf("User-Agent" to QuarkShare.USER_AGENT, "Referer" to QuarkShare.REFERER)
+        val file = QuarkFile(s.fid, s.fidToken, "", 0, false)
+        var session: QuarkShare.Session? = null
+        suspend fun session() = session ?: QuarkShare.open(QuarkLink(s.pwdId, s.passcode)).also { session = it }
+        return firstOk(listOf<suspend () -> Resolved?>(
+            { Resolved(QuarkShare.originalUrl(session(), file), guest, tuning = QuarkAccount.tuning()) },
+            { if (QuarkAccount.loggedIn) quarkLoggedIn(s) else null },
+            { QuarkShare.transcodedUrl(session(), file).let { Resolved(it, guest, hls = isHls(it)) } },
+        )) { i, e -> AppLog.w("Quark", "第 ${i + 1} 种取链方式失败：${e.message}") }
+    }
+
+    /** Runs [steps] in order and returns the first result; a null step is skipped. Throws the first error if none works. */
+    internal suspend fun <T> firstOk(steps: List<suspend () -> T?>, onFail: (Int, Throwable) -> Unit = { _, _ -> }): T {
+        var first: Throwable? = null
+        steps.forEachIndexed { i, step ->
+            try { step()?.let { return it } } catch (e: Exception) {
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+                onFail(i, e)
+                if (first == null) first = e
+            }
+        }
+        throw first ?: IllegalStateException("没有可用的取链方式")
     }
 
     /** Logged in: 转存 to the temp folder, then the original-file link. */
