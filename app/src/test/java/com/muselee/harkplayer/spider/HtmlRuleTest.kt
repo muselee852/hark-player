@@ -51,6 +51,13 @@ class HtmlRuleTest {
     }
 
     @Test
+    fun jqueryFirstLastButCssPseudoClassesKept() {
+        assertEquals("完结", HtmlRule.pdfh(html, ".note:last&&Text"))
+        assertEquals("/v/2.html", HtmlRule.pdfh(html, "li:nth-child(2)&&a&&href"))
+        assertEquals("一", HtmlRule.pdfh(html, "li:first-child&&a&&title"))
+    }
+
+    @Test
     fun bodyTextShortcut() {
         assertEquals(true, HtmlRule.pdfh(html, "body&&Text").startsWith("更新至1集"))
     }

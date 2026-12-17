@@ -15,6 +15,9 @@ object HtmlRule {
     private val NO_INDEX = Regex(":eq|:lt|:gt|:first|:last|^body$|^#")
     private val URL_ATTR = Regex("(url|src|href|-original|-src|-play|-url|style)$", RegexOption.IGNORE_CASE)
     private val SPECIAL_URL = Regex("^(ftp|magnet|thunder|ws):", RegexOption.IGNORE_CASE)
+    // jQuery's :first / :last, not CSS :first-child / :last-of-type.
+    private val FIRST = Regex(":first(?![-\\w])")
+    private val LAST = Regex(":last(?![-\\w])")
 
     fun pdfa(html: String, rule: String): List<String> {
         if (html.isEmpty() || rule.isBlank()) return emptyList()
@@ -71,7 +74,7 @@ object HtmlRule {
     private fun select(root: Element, selectors: List<String>): List<Element> {
         var current: List<Element> = listOf(root)
         for (s in selectors) {
-            var sel = s.replace(":first", ":eq(0)").replace(":last", ":eq(-1)")
+            var sel = s.replace(FIRST, ":eq(0)").replace(LAST, ":eq(-1)")
             var excludes = emptyList<String>()
             var index: Int? = null
             if (sel.contains(":eq(")) {
