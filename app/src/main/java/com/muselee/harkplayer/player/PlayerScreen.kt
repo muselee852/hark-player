@@ -256,8 +256,8 @@ private fun Controls(
             MoreMenu(a, onMenu, onInfo)
         }
 
-        // ---- center play / pause (Tencent shows it big only when paused, or always in portrait) ----
-        if (!a.playing || !fullscreen) {
+        // ---- center play / pause: shown whenever the controls are up, playing or paused (user 12-18) ----
+        run {
             IconButton(onClick = { a.togglePlay(); poke() },
                 modifier = Modifier.align(Alignment.Center).size(if (fullscreen) 64.dp else 52.dp).clip(CircleShape).background(Scrim)) {
                 Icon(if (a.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (a.playing) "暂停" else "播放",

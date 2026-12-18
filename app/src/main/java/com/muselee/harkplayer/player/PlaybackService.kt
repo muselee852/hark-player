@@ -21,6 +21,29 @@ import com.muselee.harkplayer.log.AppLog
 class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Screen off: keep the CPU and Wi-Fi awake so sound and streaming don't stall (both cores run in the activity).
+    private var wake: android.os.PowerManager.WakeLock? = null
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
+
+    private fun holdLocks() {
+        if (wake == null) wake = runCatching {
+            getSystemService(android.os.PowerManager::class.java)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "harkplayer:playback").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        }.getOrNull()
+        if (wifi == null) wifi = runCatching {
+            @Suppress("DEPRECATION")
+            (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+                .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "harkplayer:playback").apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+    }
+
+    override fun onDestroy() {
+        runCatching { wake?.takeIf { it.isHeld }?.release() }
+        runCatching { wifi?.takeIf { it.isHeld }?.release() }
+        wake = null; wifi = null
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -38,7 +61,7 @@ class PlaybackService : Service() {
         runCatching {
             ServiceCompat.startForeground(this, 7, notification,
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
-        }.onFailure { AppLog.w("Play", "后台播放通知启动失败：${it.message}"); stopSelf() }
+        }.onSuccess { holdLocks() }.onFailure { AppLog.w("Play", "后台播放通知启动失败：${it.message}"); stopSelf() }
         return START_NOT_STICKY
     }
 

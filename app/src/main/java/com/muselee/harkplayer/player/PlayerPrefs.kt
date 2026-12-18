@@ -6,10 +6,13 @@ import android.content.Context
 class PlayerPrefs(context: Context) {
     private val sp = context.getSharedPreferences("player", Context.MODE_PRIVATE)
 
-    /** 后台播放: 0 = 关 (pause when leaving), 1 = 继续播放 (sound in background), 2 = 画中画. */
+    /**
+     * 后台播放: 0 = 关 (pause when leaving), 1 = 继续播放 (sound in background / screen off), 2 = 画中画.
+     * Default 继续播放 (user 12-18); new key so the old default 关 does not carry over.
+     */
     var backgroundMode: Int
-        get() = sp.getInt("background_mode", 0)
-        set(v) = sp.edit().putInt("background_mode", v).apply()
+        get() = sp.getInt("background_mode_v2", 1)
+        set(v) = sp.edit().putInt("background_mode_v2", v).apply()
 
     /** 长按倍速. */
     var boostSpeed: Float
