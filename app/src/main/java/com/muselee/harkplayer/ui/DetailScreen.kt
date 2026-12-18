@@ -82,9 +82,9 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
             AsyncImage(model = imageModel(vod.pic, vod.picHeaders), contentDescription = vod.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Color(0x55000000)))
-            if (source != null) Box(Modifier.align(Alignment.Center).size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                .clickable { play(current.coerceAtLeast(0)) }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.PlayArrow, "播放", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp))
+            if (source != null) Box(Modifier.align(Alignment.Center).size(60.dp)
+                .raisedClickable(CircleShape, 8.dp, accent = true) { play(current.coerceAtLeast(0)) }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, "播放", tint = com.muselee.harkplayer.ui.theme.LocalPalette.current.onAccent, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = vm::closeVod, modifier = Modifier.padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
         }
@@ -163,11 +163,10 @@ private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
                     val i = start + rowIdx * cols + j
                     val on = i == current
                     Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (on) com.muselee.harkplayer.ui.theme.LocalPalette.current.onAccent else MaterialTheme.colorScheme.onSurface,
                         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onPlay(i) }.padding(vertical = 10.dp, horizontal = 2.dp))
+                        modifier = Modifier.weight(1f).raisedClickable(RoundedCornerShape(10.dp), if (on) 4.dp else 2.dp, accent = on) { onPlay(i) }
+                            .padding(vertical = 10.dp, horizontal = 2.dp))
                 }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }

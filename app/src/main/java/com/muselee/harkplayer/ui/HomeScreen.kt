@@ -105,8 +105,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSubscr
 /** Full-width search bar; tapping opens the 搜索 page. */
 @Composable
 private fun SearchBar(current: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
-        .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+        .raisedClickable(RoundedCornerShape(50), 4.dp, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Text(if (current != null) "搜索 片名（先搜常用片源）" else "搜索 …", style = MaterialTheme.typography.bodyMedium,
@@ -162,11 +162,11 @@ private fun CategoryChips(state: UiState, vm: MainViewModel) {
 @Composable
 internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge,
-        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        color = if (selected) com.muselee.harkplayer.ui.theme.LocalPalette.current.onAccent else MaterialTheme.colorScheme.onSurface,
         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
+        modifier = Modifier.padding(vertical = 4.dp)
+            .raisedClickable(RoundedCornerShape(50), if (selected) 4.dp else 2.dp, accent = selected, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp))
 }
 
 @Composable
@@ -230,9 +230,10 @@ private fun FilterRows(filters: List<Filter>, picked: Map<String, String>, onPic
                 items(f.values) { v ->
                     val on = v.value == sel
                     Text(v.name, maxLines = 1, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (on) com.muselee.harkplayer.ui.theme.LocalPalette.current.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        modifier = Modifier.padding(vertical = 3.dp)
+                            .then(if (on) Modifier.raised(RoundedCornerShape(50), 3.dp, accent = true) else Modifier.clip(RoundedCornerShape(50)))
                             .clickable { onPick(f.key, v.value) }.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
@@ -247,7 +248,7 @@ private fun Banner(items: List<Vod>, onOpen: (Vod) -> Unit) {
     LaunchedEffect(items.size) {
         while (items.size > 1) { delay(4000); pager.animateScrollToPage((pager.currentPage + 1) % items.size) }
     }
-    Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp))) {
+    Box(Modifier.fillMaxWidth().height(96.dp).softShadow(RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             val v = items[page]
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(v) }) {
@@ -283,8 +284,8 @@ private fun ContinueRow(list: List<WatchEntry>, onOpen: (WatchEntry) -> Unit) {
 
 @Composable
 internal fun HistoryCard(e: WatchEntry, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Column(modifier.clickable(interactionSource = null, indication = null, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).softShadow(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(e.pic, e.picHeaders), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             if (e.progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
                 Box(Modifier.fillMaxWidth(e.progress).fillMaxHeight().background(Color.White))

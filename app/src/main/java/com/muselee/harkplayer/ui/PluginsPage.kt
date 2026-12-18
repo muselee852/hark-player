@@ -92,8 +92,8 @@ fun PluginsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
         Text(if (u.running) "更新中 ${u.done}/${u.total.coerceAtLeast(u.done)}" else "已启用 ${all.count(enabled)}/${all.size}",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterHorizontally))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).raised(RoundedCornerShape(50), 4.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Box(Modifier.weight(1f).padding(start = 8.dp)) {
                 if (query.isEmpty()) Text("搜索插件名或来源", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -142,7 +142,7 @@ fun PluginsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun GroupCard(name: String, on: Int, total: Int, folded: Boolean, toggle: () -> Unit, anyOn: Boolean, onAll: (Boolean) -> Unit,
                       content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(16.dp))) {
         Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (folded) "▸" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(18.dp))

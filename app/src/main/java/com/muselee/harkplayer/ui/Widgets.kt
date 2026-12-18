@@ -39,6 +39,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import com.muselee.harkplayer.ui.theme.LocalPalette
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
@@ -65,8 +79,8 @@ internal fun Vod.subtitle(): String = listOf(typeName, year).filter { it.isNotBl
 /** 2:3 poster: cover, remarks ("更新至N集") bottom-right over a shade, title and "类型 · 年份" below. */
 @Composable
 internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Column(modifier.clickable(interactionSource = null, indication = null, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).softShadow(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             if (v.remarks.isNotBlank()) {
@@ -96,10 +110,10 @@ internal fun SectionHeader(title: String, onMore: (() -> Unit)? = null) {
 /** Empty / error state: a card with a Chinese explanation and an optional button (重试 / 去设置). */
 @Composable
 internal fun StateCard(text: String, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}) {
-    Column(modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    Column(modifier.fillMaxWidth().padding(16.dp).raised(RoundedCornerShape(16.dp))
         .padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (button != null) Button(onClick = onClick) { Text(button) }
+        if (button != null) PrimaryButton(button, onClick = onClick)
     }
 }
 
@@ -121,8 +135,7 @@ internal fun PageTopBar(title: String, onBack: () -> Unit, centered: Boolean = f
 internal fun ListGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
     if (title != null) Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 0.6.sp, modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 8.dp))
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerLow), content = content)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).raised(RoundedCornerShape(16.dp)), content = content)
 }
 
 /** Label + grey value + ›. No dividers inside cards (rows are separated by padding); [divider] is ignored. */
@@ -143,4 +156,41 @@ internal fun ListRow(icon: ImageVector?, label: String, value: String = "", @Sup
 internal fun clock(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+}
+
+/** Raised module: soft drop shadow, surface (or glossy [accent]) gradient, 1dp top highlight; [pressed] sinks it. */
+@Composable
+internal fun Modifier.raised(shape: Shape = RoundedCornerShape(16.dp), elevation: Dp = 6.dp, pressed: Boolean = false, accent: Boolean = false): Modifier {
+    val p = LocalPalette.current
+    val e by animateDpAsState(if (pressed) elevation / 4 else elevation, tween(120), label = "raise")
+    return this.shadow(e, shape, ambientColor = p.shadow, spotColor = p.shadow)
+        .clip(shape).background(if (accent) p.accentBrush else p.surfaceBrush)
+        .border(1.dp, p.highlightBrush, shape)
+}
+
+/** A raised module you can tap: its shadow shrinks while pressed so it looks pushed in. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.raisedClickable(shape: Shape = RoundedCornerShape(16.dp), elevation: Dp = 6.dp, accent: Boolean = false,
+                                      enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    return raised(shape, elevation, pressed, accent)
+        .combinedClickable(interactionSource = src, indication = ripple(), enabled = enabled, onLongClick = onLongClick, onClick = onClick)
+}
+
+/** Soft shadow under a poster / banner / thumbnail. */
+@Composable
+internal fun Modifier.softShadow(shape: Shape, elevation: Dp = 6.dp): Modifier {
+    val p = LocalPalette.current
+    return shadow(elevation, shape, ambientColor = p.shadow, spotColor = p.shadow)
+}
+
+/** The screen's one primary action: glossy black (day) / white (night) with inverted text. */
+@Composable
+internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(modifier.alpha(if (enabled) 1f else 0.4f).raisedClickable(RoundedCornerShape(14.dp), 6.dp, accent = true, enabled = enabled, onClick = onClick)
+        .padding(horizontal = 20.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = LocalPalette.current.onAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+    }
 }

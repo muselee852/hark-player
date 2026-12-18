@@ -73,8 +73,8 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
                 Text("长按加星", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "关闭") }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).raised(RoundedCornerShape(50), 3.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Box(Modifier.weight(1f).padding(start = 8.dp)) {
                     if (query.isEmpty()) Text("在 ${usable.size} 个插件里找", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,7 +105,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
                         }
                     }
                     if (!folded) items(sec.sites.chunked(4), key = { row -> "r-${sec.title}-${row.first().key}" }) { row ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { s ->
                                 NameChip(s, s.key == state.site?.key, s.key in state.starred, Modifier.weight(1f),
                                     onClick = { onClose(); if (s.key != state.site?.key) vm.selectSite(s) },
@@ -125,7 +125,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
 private fun NameChip(s: Site, current: Boolean, starred: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     Text((if (starred) "★" else "") + s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelLarge, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 4.dp, vertical = 9.dp))
+        color = if (current) com.muselee.harkplayer.ui.theme.LocalPalette.current.onAccent else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.raisedClickable(RoundedCornerShape(12.dp), if (current) 4.dp else 2.dp, accent = current, onLongClick = onLongClick, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp))
 }

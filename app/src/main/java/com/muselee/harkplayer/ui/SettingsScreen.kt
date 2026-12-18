@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -52,6 +53,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     val subs = Settings.urls(state.subscriptionUrl).size
     val sites = state.config?.sites.orEmpty().filterNot { it.key in state.removed }
     val u = state.update
+    val tasks by com.muselee.harkplayer.download.DownloadCenter.tasks.collectAsState()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         PageTopBar("设置", onBack)
@@ -59,10 +61,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             ListRow(null, "我的订阅", if (subs == 0) "未添加" else "$subs 个") { open(Pages.SUBSCRIPTIONS) }
             ListRow(null, "插件", if (sites.isEmpty()) "" else "${sites.size} 个", divider = false) { open(Pages.PLUGINS) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Button(onClick = { vm.updatePlugins() }, enabled = !u.running && subs > 0, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                    Text(if (u.running) "更新中 ${u.done}/${u.total.coerceAtLeast(u.done)}" else "一键更新插件")
-                }
+                PrimaryButton(if (u.running) "更新中 ${u.done}/${u.total.coerceAtLeast(u.done)}" else "一键更新插件",
+                    Modifier.fillMaxWidth(), enabled = !u.running && subs > 0) { vm.updatePlugins() }
                 val line = if (state.lastUpdate.isNotEmpty()) "上次更新：${state.lastUpdate}" else ""
                 if (line.isNotEmpty()) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -76,6 +76,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             ListRow(null, "PikPak", if (PikPak.loggedIn) "已登录" else "未登录", divider = false) { open(Pages.PIKPAK) }
         }
         ListGroup("") {
+            ListRow(null, "下载管理", if (tasks.isEmpty()) "" else "${tasks.size} 个任务") { open(Pages.DOWNLOADS) }
             ListRow(null, "清理缓存", if (cacheBytes < 0) "" else mb(cacheBytes)) { confirmClear = true }
             ListRow(null, "关于", versionName(context), divider = false) { open(Pages.ABOUT) }
         }
@@ -122,8 +123,7 @@ fun SubscriptionsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
                     }) { Text(if (editing != null) "确定" else "添加") }
                 })
             Text("支持 TVBox 配置、i短剧插件订阅和单个插件地址。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { vm.saveSubscriptions(urls.toList()); onBack() }, enabled = changed && !state.loadingConfig,
-                modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("保存并加载") }
+            PrimaryButton("保存并加载", Modifier.fillMaxWidth(), enabled = changed && !state.loadingConfig) { vm.saveSubscriptions(urls.toList()); onBack() }
         }
     }
 }

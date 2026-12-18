@@ -114,7 +114,7 @@ private fun Page(page: String, state: UiState, vm: MainViewModel, open: (String)
     when (page) {
         Pages.HISTORY -> HistoryPage(vm, back)
         Pages.FAVORITES -> FavoritesPage(vm, back)
-        Pages.DOWNLOADS -> WrappedPage("我的下载", back) { DownloadsScreen(it) }
+        Pages.DOWNLOADS -> WrappedPage("下载管理", back) { DownloadsScreen(it) }
         Pages.LOCAL -> WrappedPage("本地视频", back) { LocalScreen(it) }
         Pages.SETTINGS -> SettingsScreen(state, vm, open, back)
         Pages.SUBSCRIPTIONS -> SubscriptionsPage(state, vm, back)
