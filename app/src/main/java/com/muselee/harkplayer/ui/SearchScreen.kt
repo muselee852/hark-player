@@ -72,7 +72,7 @@ fun SearchScreen(state: UiState, search: SearchUi, vm: MainViewModel, modifier: 
                     if (text.isEmpty()) Text("搜索片名", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(text, { text = it }, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(Cinema.Accent),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { vm.search(text) }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus))
@@ -98,7 +98,7 @@ fun SearchScreen(state: UiState, search: SearchUi, vm: MainViewModel, modifier: 
         Text("已搜 ${search.done}/${search.total} 个片源 · 找到 ${search.found} 个结果", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (search.running) LinearProgressIndicator(progress = { if (search.total > 0) search.done.toFloat() / search.total else 0f },
-            color = Cinema.Accent, modifier = Modifier.fillMaxWidth().height(2.dp))
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth().height(2.dp))
 
         val withHits = search.results.filter { it.videos.isNotEmpty() }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

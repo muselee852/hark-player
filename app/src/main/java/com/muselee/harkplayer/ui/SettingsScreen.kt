@@ -60,7 +60,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
             ListRow(null, "插件", if (sites.isEmpty()) "" else "${sites.size} 个", divider = false) { open(Pages.PLUGINS) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Button(onClick = { vm.updatePlugins() }, enabled = !u.running && subs > 0, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cinema.Accent)) {
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Text(if (u.running) "更新中 ${u.done}/${u.total.coerceAtLeast(u.done)}" else "一键更新插件")
                 }
                 val line = if (state.lastUpdate.isNotEmpty()) "上次更新：${state.lastUpdate}" else ""
@@ -123,7 +123,7 @@ fun SubscriptionsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
                 })
             Text("支持 TVBox 配置、i短剧插件订阅和单个插件地址。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = { vm.saveSubscriptions(urls.toList()); onBack() }, enabled = changed && !state.loadingConfig,
-                modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cinema.Accent)) { Text("保存并加载") }
+                modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("保存并加载") }
         }
     }
 }

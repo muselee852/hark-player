@@ -98,7 +98,7 @@ fun PluginsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
             Box(Modifier.weight(1f).padding(start = 8.dp)) {
                 if (query.isEmpty()) Text("搜索插件名或来源", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(Cinema.Accent), modifier = Modifier.fillMaxWidth())
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth())
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,14 +164,14 @@ private fun PluginRow(s: Site, state: UiState, needLogin: Boolean, vm: MainViewM
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(when {
             failed -> MaterialTheme.colorScheme.error
-            on -> Color(0xFF34C759)
+            on -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.outline
         }))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 val tag = when { !s.supported -> "失效"; needLogin -> "需登录"; else -> "" }
-                if (tag.isNotEmpty()) Text(tag, style = MaterialTheme.typography.labelSmall, color = if (failed) MaterialTheme.colorScheme.error else Cinema.Accent,
+                if (tag.isNotEmpty()) Text(tag, style = MaterialTheme.typography.labelSmall, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp))
             }
             val kind = manifest?.let { "v${it.version}" } ?: when { s.isJsSpider -> "JS 爬虫"; s.isJarSpider -> "jar 爬虫"; s.type == Site.PLUGIN -> "插件"; else -> "苹果CMS" }
@@ -180,7 +180,8 @@ private fun PluginRow(s: Site, state: UiState, needLogin: Boolean, vm: MainViewM
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Switch(checked = on, enabled = s.supported, onCheckedChange = { vm.setEnabled(listOf(s.key), it) },
-            colors = SwitchDefaults.colors(checkedTrackColor = Cinema.Accent), modifier = Modifier.height(28.dp))
+            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary, checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.outline, uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.height(28.dp))
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreHoriz, "更多", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

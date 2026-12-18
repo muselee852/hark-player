@@ -68,7 +68,7 @@ fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
                         selected = tab == i, onClick = { tab = i },
                         icon = { Icon(t.icon, contentDescription = null) }, label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Cinema.Accent, selectedTextColor = Cinema.Accent,
+                            selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
                             indicatorColor = MaterialTheme.colorScheme.background,
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),

@@ -82,9 +82,9 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
             AsyncImage(model = imageModel(vod.pic, vod.picHeaders), contentDescription = vod.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Color(0x55000000)))
-            if (source != null) Box(Modifier.align(Alignment.Center).size(60.dp).clip(CircleShape).background(Cinema.Accent)
+            if (source != null) Box(Modifier.align(Alignment.Center).size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                 .clickable { play(current.coerceAtLeast(0)) }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.PlayArrow, "播放", tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(Icons.Default.PlayArrow, "播放", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = vm::closeVod, modifier = Modifier.padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
         }
@@ -105,7 +105,7 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)))
             }
             if (vod.children.isNotEmpty()) Children(vod, loading, vm)
-            if (loading) CircularProgressIndicator(Modifier.padding(16.dp).align(Alignment.CenterHorizontally), color = Cinema.Accent)
+            if (loading) CircularProgressIndicator(Modifier.padding(16.dp).align(Alignment.CenterHorizontally), color = MaterialTheme.colorScheme.primary)
             if (!loading && vod.sources.isEmpty() && vod.children.isEmpty()) StateCard("这部没有可播放的地址，可以点「换源」去别的片源找找。")
             if (vod.sources.size > 1) {
                 Text("线路", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -126,7 +126,7 @@ private fun Intro(vod: Vod) {
     Column {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
-        if (text.length > 60) Text(if (open) "收起" else "展开", style = MaterialTheme.typography.labelMedium, color = Cinema.Accent,
+        if (text.length > 60) Text(if (open) "收起" else "展开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable { open = !open }.padding(vertical = 2.dp))
     }
 }
@@ -135,8 +135,8 @@ private fun Intro(vod: Vod) {
 private fun Action(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = if (on) Cinema.Accent else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (on) Cinema.Accent else MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -163,10 +163,10 @@ private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
                     val i = start + rowIdx * cols + j
                     val on = i == current
                     Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) Cinema.Accent else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                            .background(if (on) Cinema.Accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant)
+                            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { onPlay(i) }.padding(vertical = 10.dp, horizontal = 2.dp))
                 }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }

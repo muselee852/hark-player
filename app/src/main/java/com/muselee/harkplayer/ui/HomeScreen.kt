@@ -76,7 +76,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSubscr
             SearchBar(state.site?.name) { vm.openSearch() }
             when {
                 config == null -> {
-                    if (state.loadingConfig) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cinema.Accent) }
+                    if (state.loadingConfig) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = MaterialTheme.colorScheme.primary) }
                     else StateCard("还没有订阅。去「我的 → 设置 → 我的订阅」添加订阅地址。", button = "去添加", onClick = onGoSubscriptions)
                 }
                 config.sites.isEmpty() && config.choices.isNotEmpty() -> ChoiceList(config, vm)
@@ -126,11 +126,11 @@ private fun SourceTabs(state: UiState, vm: MainViewModel, onMenu: () -> Unit) {
             items(order, key = { it.key }) { s ->
                 val on = s.key == state.site?.key
                 Column(Modifier.clickable { if (!on) vm.selectSite(s) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.name, maxLines = 1, style = if (on) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                    Text(s.name, maxLines = 1, style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                        color = if (on) Cinema.Accent else MaterialTheme.colorScheme.onSurface)
-                    Box(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 3.dp).clip(RoundedCornerShape(2.dp))
-                        .background(if (on) Cinema.Accent else Color.Transparent))
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.padding(top = 3.dp).size(width = 14.dp, height = 2.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent))
                 }
             }
         }
@@ -157,10 +157,10 @@ private fun CategoryChips(state: UiState, vm: MainViewModel) {
 @Composable
 internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge,
-        color = if (selected) Cinema.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
         modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) Cinema.Accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp))
 }
 
@@ -194,7 +194,7 @@ private fun HomeContent(state: UiState, vm: MainViewModel) {
         full("footer") {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 when {
-                    state.loadingVideos && state.videos.isNotEmpty() -> CircularProgressIndicator(Modifier.size(24.dp), color = Cinema.Accent)
+                    state.loadingVideos && state.videos.isNotEmpty() -> CircularProgressIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
                     !state.loadingVideos && state.videos.isEmpty() && state.loadError == null -> StateCard("这里还没有内容，下拉刷新试试。")
                 }
             }
@@ -225,9 +225,9 @@ private fun FilterRows(filters: List<Filter>, picked: Map<String, String>, onPic
                 items(f.values) { v ->
                     val on = v.value == sel
                     Text(v.name, maxLines = 1, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) Cinema.Accent else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Cinema.Accent.copy(alpha = 0.12f) else Color.Transparent)
+                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
                             .clickable { onPick(f.key, v.value) }.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
@@ -259,7 +259,7 @@ private fun Banner(items: List<Vod>, onOpen: (Vod) -> Unit) {
             repeat(items.size) { i ->
                 val on = i == pager.currentPage
                 Box(Modifier.padding(horizontal = 2.dp).size(width = if (on) 10.dp else 4.dp, height = 4.dp).clip(RoundedCornerShape(50))
-                    .background(if (on) Cinema.Accent else Color(0x99FFFFFF)))
+                    .background(if (on) Color.White else Color(0x66FFFFFF)))
             }
         }
     }
@@ -282,7 +282,7 @@ internal fun HistoryCard(e: WatchEntry, modifier: Modifier = Modifier, onClick: 
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(e.pic, e.picHeaders), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             if (e.progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
-                Box(Modifier.fillMaxWidth(e.progress).fillMaxHeight().background(Cinema.Accent))
+                Box(Modifier.fillMaxWidth(e.progress).fillMaxHeight().background(Color.White))
             }
         }
         Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))

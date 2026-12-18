@@ -87,7 +87,7 @@ import kotlinx.coroutines.delay
 
 /*
  * Player controls in the Tencent Video manner: the picture is always on black, so the overlay uses white icons on
- * dark gradients in both app themes; the accent (progress, selected episode) is [Accent] orange.
+ * dark gradients in both app themes; monochrome: progress and selection are white on video, the text colour elsewhere.
  * Landscape: full controls. Portrait: video on top, title / 线路 / 选集 below.
  */
 
@@ -96,7 +96,7 @@ private val OnVideoMuted = Color.White.copy(alpha = 0.7f)
 private val Scrim = Color.Black.copy(alpha = 0.6f)
 private val PanelBg = Color(0xE6121212)
 /** Tencent-style orange for progress and the selected item. */
-private val Accent = Color(0xFFFF6A00)
+private val Accent = Color.White
 
 /** Plain fade (a top-level helper, so it never picks up the Column/Row variant of AnimatedVisibility from an outer scope). */
 @Composable
@@ -340,9 +340,9 @@ private fun SeekSlider(a: BasePlayerActivity, poke: () -> Unit, modifier: Modifi
 private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Text(
         text,
-        color = if (selected) Accent else OnVideo,
+        color = OnVideo,
         fontSize = 14.sp,
-        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        fontWeight = if (bold || selected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         modifier = Modifier.clip(MaterialTheme.shapes.small)
             .combinedClickable(onLongClick = onLongClick, onClick = onClick)
@@ -371,7 +371,7 @@ private fun SpeedChip(a: BasePlayerActivity, onMenu: (Boolean) -> Unit) {
         TextChip(if (a.speed == 1f) "倍速" else BasePlayerActivity.fmtSpeed(a.speed), selected = a.speed != 1f) { open = true; onMenu(true) }
         DropdownMenu(open, onDismissRequest = { open = false; onMenu(false) }) {
             PLAYER_SPEEDS.forEach { s ->
-                DropdownMenuItem(text = { Text(BasePlayerActivity.fmtSpeed(s), color = if (s == a.speed) Accent else Color.Unspecified) },
+                DropdownMenuItem(text = { Text(BasePlayerActivity.fmtSpeed(s), fontWeight = if (s == a.speed) FontWeight.Bold else FontWeight.Normal) },
                     onClick = { a.chooseSpeed(s); open = false; onMenu(false) })
             }
         }
@@ -385,7 +385,7 @@ private fun AspectChip(a: BasePlayerActivity, onMenu: (Boolean) -> Unit) {
         TextChip(a.aspect.label) { open = true; onMenu(true) }
         DropdownMenu(open, onDismissRequest = { open = false; onMenu(false) }) {
             AspectMode.entries.forEach { m ->
-                DropdownMenuItem(text = { Text(m.label, color = if (m == a.aspect) Accent else Color.Unspecified) },
+                DropdownMenuItem(text = { Text(m.label, fontWeight = if (m == a.aspect) FontWeight.Bold else FontWeight.Normal) },
                     onClick = { a.chooseAspect(m); open = false; onMenu(false) })
             }
         }
@@ -499,14 +499,16 @@ private fun EpisodeContent(a: BasePlayerActivity, dark: Boolean, onPicked: () ->
     val nav = a.nav
     val text = if (dark) OnVideo else MaterialTheme.colorScheme.onBackground
     val cell = if (dark) Color.White.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant
+    // Selected 线路 / 集: filled with the text colour, label inverted.
+    val inverted = if (dark) Color.Black else MaterialTheme.colorScheme.background
     if (nav.lines.size > 1) {
         Text(if (a.isLive) "换源" else "线路", color = text, style = MaterialTheme.typography.titleSmall)
         LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(nav.lines) { i, name ->
                 val sel = i == nav.line
-                Text(name, color = if (sel) Color.White else text, fontSize = 13.sp, maxLines = 1,
+                Text(name, color = if (sel) inverted else text, fontSize = 13.sp, maxLines = 1,
                     modifier = Modifier.clip(MaterialTheme.shapes.small)
-                        .background(if (sel) Accent else cell)
+                        .background(if (sel) text else cell)
                         .clickable { if (!sel) { a.selectLine(i); onPicked() } }
                         .padding(horizontal = 14.dp, vertical = 8.dp))
             }
@@ -524,11 +526,11 @@ private fun EpisodeContent(a: BasePlayerActivity, dark: Boolean, onPicked: () ->
             itemsIndexed(nav.episodes) { i, name ->
                 val sel = i == nav.episode
                 Box(
-                    Modifier.clip(MaterialTheme.shapes.small).background(cell)
+                    Modifier.clip(MaterialTheme.shapes.small).background(if (sel) text else cell)
                         .clickable { a.selectEpisode(i); onPicked() }.padding(horizontal = 6.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(name, color = if (sel) Accent else text, fontSize = 13.sp,
+                    Text(name, color = if (sel) inverted else text, fontSize = 13.sp,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

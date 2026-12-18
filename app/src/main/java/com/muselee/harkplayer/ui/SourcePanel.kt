@@ -79,7 +79,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
                 Box(Modifier.weight(1f).padding(start = 8.dp)) {
                     if (query.isEmpty()) Text("在 ${usable.size} 个插件里找", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(Cinema.Accent), modifier = Modifier.fillMaxWidth())
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth())
                 }
             }
             val config = state.config
@@ -125,7 +125,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
 private fun NameChip(s: Site, current: Boolean, starred: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     Text((if (starred) "★" else "") + s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelLarge, fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-        color = if (current) Color.White else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (current) Cinema.Accent else MaterialTheme.colorScheme.surfaceVariant)
+        color = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 4.dp, vertical = 9.dp))
 }

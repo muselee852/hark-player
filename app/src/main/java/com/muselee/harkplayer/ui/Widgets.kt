@@ -69,10 +69,9 @@ internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Un
             AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             if (v.remarks.isNotBlank()) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
                 Text(v.remarks, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 4.dp))
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x80000000)).padding(horizontal = 5.dp, vertical = 1.dp))
             }
         }
         Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
@@ -99,7 +98,7 @@ internal fun StateCard(text: String, modifier: Modifier = Modifier, button: Stri
     Column(modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
         .padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (button != null) Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = Cinema.Accent)) { Text(button) }
+        if (button != null) Button(onClick = onClick) { Text(button) }
     }
 }
 
@@ -130,7 +129,7 @@ internal fun ListGroup(title: String?, content: @Composable ColumnScope.() -> Un
 internal fun ListRow(icon: ImageVector?, label: String, value: String = "", divider: Boolean = true, onClick: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, null, tint = Cinema.Accent, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
+        if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
