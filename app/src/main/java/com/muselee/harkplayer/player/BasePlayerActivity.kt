@@ -83,7 +83,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     abstract val internalTitles: List<String>
     abstract val internalIndex: Int
     abstract fun playIndex(i: Int)
-    abstract fun setPlaying(play: Boolean)
+    abstract fun applyPlaying(play: Boolean)
     abstract fun seekTo(ms: Long)
     abstract fun applySpeed(s: Float)
     abstract fun applyAspect(mode: AspectMode)
@@ -164,7 +164,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
         }
         if (sleep.expired(System.currentTimeMillis())) {
             sleep = SleepTimer.OFF; onSleepChanged()
-            setPlaying(false)
+            applyPlaying(false)
             flash("定时关闭：已暂停")
         }
         val now = System.currentTimeMillis()
@@ -179,7 +179,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     fun onEpisodeFinished() {
         if (sleep.stopsAtEpisodeEnd) {
             sleep = SleepTimer.OFF; onSleepChanged()
-            setPlaying(false)
+            applyPlaying(false)
             flash("定时关闭：本集已播完")
             return
         }
@@ -247,7 +247,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     protected abstract fun reload(old: Intent)
 
     // ---- controls actions ----
-    fun togglePlay() = setPlaying(!playing)
+    fun togglePlay() = applyPlaying(!playing)
 
     fun chooseSpeed(s: Float) { speed = s; applySpeed(s) }
 
@@ -360,12 +360,12 @@ abstract class BasePlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (isChangingConfigurations || isFinishing) return
-        if (backgroundMode != 1 && playing) { pausedByStop = true; setPlaying(false) }
+        if (backgroundMode != 1 && playing) { pausedByStop = true; applyPlaying(false) }
     }
 
     override fun onStart() {
         super.onStart()
-        if (pausedByStop) { pausedByStop = false; setPlaying(true) }
+        if (pausedByStop) { pausedByStop = false; applyPlaying(true) }
     }
 
     override fun onDestroy() {

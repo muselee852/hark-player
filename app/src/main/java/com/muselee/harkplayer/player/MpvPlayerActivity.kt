@@ -233,7 +233,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     // ---- BasePlayerActivity ----
     override fun playIndex(i: Int) = play(i)
 
-    override fun setPlaying(play: Boolean) {
+    override fun applyPlaying(play: Boolean) {
         if (!::mpv.isInitialized) return
         mpv.setPropertyBoolean("pause", !play)
     }

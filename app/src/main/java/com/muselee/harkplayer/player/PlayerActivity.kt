@@ -246,7 +246,7 @@ class PlayerActivity : BasePlayerActivity() {
         exo.play()
     }
 
-    override fun setPlaying(play: Boolean) {
+    override fun applyPlaying(play: Boolean) {
         val exo = player ?: return
         if (play && exo.playbackState == Player.STATE_IDLE) exo.prepare()
         exo.playWhenReady = play
