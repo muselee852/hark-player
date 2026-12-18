@@ -287,10 +287,11 @@ class ParallelProxy(
                         !inflight.containsKey((endBlock + 1) * BlockCache.BLOCK)) endBlock++
                     val end = minOf((endBlock + 1) * BlockCache.BLOCK, up.size) - 1
                     // done() also runs when a seek cancels the job before it started, so the slot is always freed.
-                    val job = object : FutureTask<Unit>(Callable {
+                    val job = object : FutureTask<Unit>(Callable<Unit> {
                         try { fetch(up, chunkStart, end) } catch (e: Exception) {
                             if (!Thread.currentThread().isInterrupted) AppLog.w("Proxy", "预读失败 ${up.name} @$chunkStart：${e.message}")
                         }
+                        Unit
                     }) { override fun done() { inflight.remove(chunkStart, this) } }
                     inflight[chunkStart] = job
                     pool.execute(job)
