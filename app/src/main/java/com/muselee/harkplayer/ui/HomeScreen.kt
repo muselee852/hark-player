@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.muselee.harkplayer.data.Filter
 import com.muselee.harkplayer.data.Filters
+import com.muselee.harkplayer.data.Site
 import com.muselee.harkplayer.data.SourceCatalog
 import com.muselee.harkplayer.data.Vod
 import com.muselee.harkplayer.data.WatchEntry
@@ -71,6 +72,8 @@ import kotlinx.coroutines.delay
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSubscriptions: () -> Unit) {
     val config = state.config
     var panelOpen by remember { mutableStateOf(false) }
+    // Order is fixed per subscription load / star change, so tapping a tab does not reshuffle the row under the finger.
+    val order = remember(state.visibleSites, state.starred) { SourceCatalog.tabOrder(state.visibleSites, state.recent, state.starred) }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SearchBar(state.site?.name) { vm.openSearch() }
@@ -84,11 +87,12 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSubscr
                     vm.loadSubscription(state.subscriptionUrl, save = false)
                 }
                 else -> {
-                    SourceTabs(state, vm) { panelOpen = true }
+                    SourceTabs(state, vm, order) { panelOpen = true }
                     CategoryChips(state, vm)
                     PullToRefreshBox(isRefreshing = state.loadingVideos && state.videos.isEmpty(), onRefresh = vm::refresh,
                         modifier = Modifier.fillMaxSize()) {
-                        HomeContent(state, vm)
+                        // 继续观看 shows once, on the first tab only (user 12-18: not under every plugin).
+                        HomeContent(state, vm, showContinue = order.firstOrNull()?.key == state.site?.key)
                     }
                 }
             }
@@ -116,10 +120,7 @@ private fun SearchBar(current: String?, onClick: () -> Unit) {
 
 /** One row of source names (recent + starred first); ☰ at the right end opens the full panel. */
 @Composable
-private fun SourceTabs(state: UiState, vm: MainViewModel, onMenu: () -> Unit) {
-    val sites = state.visibleSites
-    // Order is fixed per subscription load / star change, so tapping a tab does not reshuffle the row under the finger.
-    val order = remember(sites, state.starred) { SourceCatalog.tabOrder(sites, state.recent, state.starred) }
+private fun SourceTabs(state: UiState, vm: MainViewModel, order: List<Site>, onMenu: () -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(state.site?.key, order) {
         val i = order.indexOfFirst { it.key == state.site?.key }
@@ -155,7 +156,8 @@ private fun CategoryChips(state: UiState, vm: MainViewModel) {
     if (state.categories.isEmpty()) return
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Chip("推荐", state.categoryId == null) { vm.selectCategory(null) } }
-        items(state.categories, key = { it.id }) { c -> Chip(c.name, state.categoryId == c.id) { vm.selectCategory(c.id) } }
+        // The app's own 推荐 chip already shows the source home; skip the source's duplicate 推荐 category.
+        items(state.categories.filter { it.name.trim() != "推荐" }, key = { it.id }) { c -> Chip(c.name, state.categoryId == c.id) { vm.selectCategory(c.id) } }
     }
 }
 
@@ -170,7 +172,7 @@ internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeContent(state: UiState, vm: MainViewModel) {
+private fun HomeContent(state: UiState, vm: MainViewModel, showContinue: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val history by vm.watch.history.collectAsState()
     val recommend = state.categoryId == null
@@ -190,7 +192,7 @@ private fun HomeContent(state: UiState, vm: MainViewModel) {
             return@LazyVerticalGrid
         }
         if (recommend && layout.hero.isNotEmpty()) full("banner") { Banner(layout.hero) { vm.openVod(context, it) } }
-        if (recommend && history.isNotEmpty()) full("continue") { ContinueRow(history.take(10)) { vm.openEntry(context, it) } }
+        if (recommend && showContinue && history.isNotEmpty()) full("continue") { ContinueRow(history.take(10)) { vm.openEntry(context, it) } }
         if (recommend) {
             sections.forEachIndexed { si, sec ->
                 full("sec$si") { SectionHeader(sec.title, sec.categoryId?.let { id -> { vm.selectCategory(id) } }) }
