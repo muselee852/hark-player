@@ -1,6 +1,8 @@
 package com.muselee.harkplayer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,7 @@ fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
     // shortcut: the page stack is not kept across process death / rotation; fine for a few levels.
     val pages = remember { mutableStateListOf<String>().apply { if (startTab == "download") add(Pages.DOWNLOADS) } }
     val snackbar = remember { SnackbarHostState() }
+    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val open: (String) -> Unit = { pages.add(it) }
     val back: () -> Unit = { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
 
@@ -78,14 +81,29 @@ fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
         },
     ) { padding ->
         val m = Modifier.padding(padding)
-        Box(m.fillMaxSize()) {
-            when {
-                vod != null -> { BackHandler { vm.closeVod() }; DetailScreen(vod, state.loadingDetail, vm, Modifier) }
-                search != null -> { BackHandler { vm.closeSearch() }; SearchScreen(state, search, vm, Modifier) }
-                page != null -> { BackHandler(onBack = back); Page(page, state, vm, open, back) }
-                tab == 0 -> HomeScreen(state, vm, Modifier) { tab = 2; open(Pages.SETTINGS); open(Pages.SUBSCRIPTIONS) }
-                tab == 1 -> LiveScreen(state, vm, Modifier)
-                else -> MineScreen(vm, Modifier, open)
+        when {
+            vod != null -> BackHandler { vm.closeVod() }
+            search != null -> BackHandler { vm.closeSearch() }
+            page != null -> BackHandler(onBack = back)
+        }
+        val screen = when {
+            vod != null -> "detail${state.vodStack.size}"
+            search != null -> "search"
+            page != null -> "page${pages.size}"
+            else -> "tab$tab"
+        }
+        // Calm 200 ms fade between screens; each branch reads the current state and draws nothing if it is gone.
+        Crossfade(targetState = screen, animationSpec = tween(200), modifier = m.fillMaxSize(), label = "screen") { k ->
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    k.startsWith("detail") -> state.selectedVod?.let { DetailScreen(it, state.loadingDetail, vm, Modifier) }
+                    k == "search" -> state.search?.let { SearchScreen(state, it, vm, Modifier) }
+                    k.startsWith("page") -> pages.lastOrNull()?.let { Page(it, state, vm, open, back) }
+                    // Saveable holder: the home list keeps its scroll position when you come back from 详情.
+                    k == "tab0" -> holder.SaveableStateProvider(k) { HomeScreen(state, vm, Modifier) { tab = 2; open(Pages.SETTINGS); open(Pages.SUBSCRIPTIONS) } }
+                    k == "tab1" -> holder.SaveableStateProvider(k) { LiveScreen(state, vm, Modifier) }
+                    else -> holder.SaveableStateProvider(k) { MineScreen(vm, Modifier, open) }
+                }
             }
         }
     }

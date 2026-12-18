@@ -59,7 +59,7 @@ fun LiveScreen(state: UiState, vm: MainViewModel, modifier: Modifier) {
                         Text(
                             g.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (i == groupIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (i == groupIndex) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                            fontWeight = if (i == groupIndex) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                             modifier = Modifier.fillMaxWidth().clickable { groupIndex = i }.padding(14.dp),
                         )
                     }

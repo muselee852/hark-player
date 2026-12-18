@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
@@ -64,8 +65,8 @@ internal fun Vod.subtitle(): String = listOf(typeName, year).filter { it.isNotBl
 /** 2:3 poster: cover, remarks ("更新至N集") bottom-right over a shade, title and "类型 · 年份" below. */
 @Composable
 internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             if (v.remarks.isNotBlank()) {
@@ -75,7 +76,7 @@ internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Un
             }
         }
         Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
         val sub = v.subtitle()
         if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
@@ -85,8 +86,8 @@ internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Un
 /** "热门电视剧            更多 ›" */
 @Composable
 internal fun SectionHeader(title: String, onMore: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
         if (onMore != null) Text("更多 ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onMore).padding(4.dp))
     }
@@ -95,7 +96,7 @@ internal fun SectionHeader(title: String, onMore: (() -> Unit)? = null) {
 /** Empty / error state: a card with a Chinese explanation and an optional button (重试 / 去设置). */
 @Composable
 internal fun StateCard(text: String, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}) {
-    Column(modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    Column(modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
         .padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (button != null) Button(onClick = onClick) { Text(button) }
@@ -108,10 +109,10 @@ internal fun PageTopBar(title: String, onBack: () -> Unit, centered: Boolean = f
     Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp)) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-            Text(if (centered) "" else title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(if (centered) "" else title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             actions()
         }
-        if (centered) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+        if (centered) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
     }
 }
 
@@ -119,16 +120,16 @@ internal fun PageTopBar(title: String, onBack: () -> Unit, centered: Boolean = f
 @Composable
 internal fun ListGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
     if (title != null) Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp))
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp))
+        letterSpacing = 0.6.sp, modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 8.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerLow), content = content)
 }
 
-/** Small orange icon + label + grey value + ›. */
+/** Label + grey value + ›. No dividers inside cards (rows are separated by padding); [divider] is ignored. */
 @Composable
-internal fun ListRow(icon: ImageVector?, label: String, value: String = "", divider: Boolean = true, onClick: (() -> Unit)?) {
+internal fun ListRow(icon: ImageVector?, label: String, value: String = "", @Suppress("UNUSED_PARAMETER") divider: Boolean = true, onClick: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-        .padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -136,7 +137,6 @@ internal fun ListRow(icon: ImageVector?, label: String, value: String = "", divi
         if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp))
     }
-    if (divider) HorizontalDivider(Modifier.padding(start = if (icon != null) 46.dp else 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /** "mm:ss" or "h:mm:ss". */

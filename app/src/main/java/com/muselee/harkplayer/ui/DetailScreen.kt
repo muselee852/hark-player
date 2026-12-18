@@ -88,8 +88,8 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
             }
             IconButton(onClick = vm::closeVod, modifier = Modifier.padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
         }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(vod.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2)
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(vod.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2)
             val meta = listOf(vod.typeName, vod.year, vod.area, source?.episodes?.size?.takeIf { it > 1 }?.let { "${it}集" }.orEmpty(), vod.remarks)
                 .filter { it.isNotBlank() }.distinct().joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -108,7 +108,7 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
             if (loading) CircularProgressIndicator(Modifier.padding(16.dp).align(Alignment.CenterHorizontally), color = MaterialTheme.colorScheme.primary)
             if (!loading && vod.sources.isEmpty() && vod.children.isEmpty()) StateCard("这部没有可播放的地址，可以点「换源」去别的片源找找。")
             if (vod.sources.size > 1) {
-                Text("线路", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("线路", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(vod.sources.size) { i -> Chip(vod.sources[i].name, sourceIndex == i) { sourceIndex = i } }
                 }
@@ -145,7 +145,7 @@ private fun Action(icon: ImageVector, label: String, on: Boolean, onClick: () ->
 private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
     var range by remember(names.size) { mutableIntStateOf(if (current >= 0) current / RANGE else 0) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("选集", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("选集", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text("  共${names.size}集", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (names.size > RANGE) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
@@ -165,7 +165,7 @@ private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
                     Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
                         color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                             .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { onPlay(i) }.padding(vertical = 10.dp, horizontal = 2.dp))
                 }

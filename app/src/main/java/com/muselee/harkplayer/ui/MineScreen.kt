@@ -59,7 +59,7 @@ fun MineScreen(vm: MainViewModel, modifier: Modifier, open: (String) -> Unit) {
     val history by vm.watch.history.collectAsState()
     val favorites by vm.watch.favorites.collectAsState()
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text("Hark影视", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(20.dp))
+        Text("Hark影视", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(20.dp))
         ListGroup(null) {
             ListRow(null, "观看历史", if (history.isEmpty()) "还没有" else "${history.size} 部", divider = history.isNotEmpty()) { open(Pages.HISTORY) }
             if (history.isNotEmpty()) LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

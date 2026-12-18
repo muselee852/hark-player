@@ -109,8 +109,8 @@ fun PluginsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
             Text(if (anyOpen) "全收起" else "全展开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clickable { ORDER.forEach { g -> folded[g] = anyOpen } }.padding(6.dp))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (all.isEmpty()) item { StateCard("还没有插件。点右上角 + 添加订阅或插件地址。") }
             ORDER.forEach { g ->
                 val list = shown.filter { (state.groups[it.key] ?: SourceGroup.VIDEO) == g }
@@ -142,11 +142,11 @@ fun PluginsPage(state: UiState, vm: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun GroupCard(name: String, on: Int, total: Int, folded: Boolean, toggle: () -> Unit, anyOn: Boolean, onAll: (Boolean) -> Unit,
                       content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (folded) "▸" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(18.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text("  $on/$total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { onAll(!anyOn) }) { Text(if (anyOn) "全停" else "全开", color = MaterialTheme.colorScheme.onSurfaceVariant) }

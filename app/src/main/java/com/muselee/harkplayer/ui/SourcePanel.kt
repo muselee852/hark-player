@@ -69,7 +69,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("全部片源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("全部片源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("长按加星", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "关闭") }
             }
@@ -98,7 +98,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
                     item(key = "h-${sec.title}") {
                         Row(Modifier.fillMaxWidth().clickable { collapsed[sec.title] = !folded }.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(sec.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(sec.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             Text("  ${sec.sites.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.weight(1f))
                             Text(if (folded) "展开▾" else "收起▴", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -124,7 +124,7 @@ fun SourcePanel(state: UiState, vm: MainViewModel, onClose: () -> Unit) {
 @Composable
 private fun NameChip(s: Site, current: Boolean, starred: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     Text((if (starred) "★" else "") + s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.labelLarge, fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+        style = MaterialTheme.typography.labelLarge, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
         color = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 4.dp, vertical = 9.dp))

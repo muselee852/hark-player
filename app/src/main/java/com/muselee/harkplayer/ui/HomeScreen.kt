@@ -93,14 +93,19 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onGoSubscr
                 }
             }
         }
-        if (panelOpen && config != null) SourcePanel(state, vm, onClose = { panelOpen = false })
+        androidx.compose.animation.AnimatedVisibility(visible = panelOpen && config != null,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(200)) { -it / 6 },
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))) {
+            SourcePanel(state, vm, onClose = { panelOpen = false })
+        }
     }
 }
 
 /** Full-width search bar; tapping opens the 搜索 page. */
 @Composable
 private fun SearchBar(current: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
         .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -121,14 +126,14 @@ private fun SourceTabs(state: UiState, vm: MainViewModel, onMenu: () -> Unit) {
         if (i >= 0) list.animateScrollToItem(i)
     }
     Box(Modifier.fillMaxWidth().height(40.dp)) {
-        LazyRow(state = list, contentPadding = PaddingValues(start = 12.dp, end = 56.dp), horizontalArrangement = Arrangement.spacedBy(18.dp),
+        LazyRow(state = list, contentPadding = PaddingValues(start = 16.dp, end = 56.dp), horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
             items(order, key = { it.key }) { s ->
                 val on = s.key == state.site?.key
                 Column(Modifier.clickable { if (!on) vm.selectSite(s) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.name, maxLines = 1, style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Box(Modifier.padding(top = 3.dp).size(width = 14.dp, height = 2.dp).clip(RoundedCornerShape(2.dp))
                         .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent))
                 }
@@ -148,7 +153,7 @@ private fun SourceTabs(state: UiState, vm: MainViewModel, onMenu: () -> Unit) {
 @Composable
 private fun CategoryChips(state: UiState, vm: MainViewModel) {
     if (state.categories.isEmpty()) return
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Chip("推荐", state.categoryId == null) { vm.selectCategory(null) } }
         items(state.categories, key = { it.id }) { c -> Chip(c.name, state.categoryId == c.id) { vm.selectCategory(c.id) } }
     }
@@ -161,7 +166,7 @@ internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
         modifier = Modifier.clip(RoundedCornerShape(50))
             .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
 }
 
 @Composable
@@ -173,9 +178,9 @@ private fun HomeContent(state: UiState, vm: MainViewModel) {
     val filters = state.categoryId?.let { state.filters[it] }.orEmpty()
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         if (filters.isNotEmpty()) full("filters") { FilterRows(filters, state.picked, vm::pickFilter) }
@@ -242,14 +247,14 @@ private fun Banner(items: List<Vod>, onOpen: (Vod) -> Unit) {
     LaunchedEffect(items.size) {
         while (items.size > 1) { delay(4000); pager.animateScrollToPage((pager.currentPage + 1) % items.size) }
     }
-    Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(12.dp))) {
+    Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp))) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             val v = items[page]
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(v) }) {
                 AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
                 Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xCC000000), Color(0x22000000)))))
                 Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp).fillMaxWidth(0.75f)) {
-                    Text(v.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(v.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val sub = listOf(v.remarks, v.subtitle()).filter { it.isNotBlank() }.joinToString(" · ")
                     if (sub.isNotEmpty()) Text(sub, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -278,8 +283,8 @@ private fun ContinueRow(list: List<WatchEntry>, onOpen: (WatchEntry) -> Unit) {
 
 @Composable
 internal fun HistoryCard(e: WatchEntry, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(e.pic, e.picHeaders), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             if (e.progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
                 Box(Modifier.fillMaxWidth(e.progress).fillMaxHeight().background(Color.White))

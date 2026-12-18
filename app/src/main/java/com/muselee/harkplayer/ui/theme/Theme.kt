@@ -11,82 +11,65 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Monochrome: the "accent" is the text colour itself (MaterialTheme primary = near-black by day, white by night);
- * red only for errors. These dark values are also what the player screens draw with (they always stay dark).
+ * The one place for colours: swap [Palettes.current] (or edit a palette) to re-colour the whole app.
+ * Tokens: background, surface, textPrimary, textSecondary, accent, onAccent, error.
  */
+data class Palette(
+    val background: Color,
+    val surface: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val error: Color,
+)
+
+object Palettes {
+    /** "美玉" jade, the current candidate. */
+    val JadeLight = Palette(Color(0xFFF4F3EE), Color(0xFFE9E8E1), Color(0xFF1E2926), Color(0xFF8C948F), Color(0xFF2F5D50), Color(0xFFF4F3EE), Color(0xFFC0392B))
+    val JadeDark = Palette(Color(0xFF0E1412), Color(0xFF18201D), Color(0xFFE8EEEA), Color(0xFF7E8A85), Color(0xFF9CC5B3), Color(0xFF0E1412), Color(0xFFE5736A))
+    val light = JadeLight
+    val dark = JadeDark
+}
+
+/** Dark values the player screens draw with (they always stay dark). */
 object Cinema {
-    val Background = Color(0xFF0E0E10)
-    val Card = Color(0xFF1C1C1F)
-    val CardHigh = Color(0xFF26262A)
-    val AccentStart = Color.White
-    val AccentEnd = Color.White
-    val Text = Color.White
-    val TextMuted = Color(0xFF8A8A8E)
+    val Background = Palettes.dark.background
+    val Card = Palettes.dark.surface
+    val CardHigh = Palettes.dark.surface.copy(alpha = 0.92f).compositeOverBlack()
+    val AccentStart = Palettes.dark.accent
+    val AccentEnd = Palettes.dark.accent
+    val Text = Palettes.dark.textPrimary
+    val TextMuted = Palettes.dark.textSecondary
     val AccentBrush = Brush.horizontalGradient(listOf(AccentStart, AccentEnd))
 }
 
-private val Dark = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Cinema.Background,
-    primaryContainer = Cinema.Card,
-    onPrimaryContainer = Color.White,
-    secondary = Color.White,
-    onSecondary = Cinema.Background,
-    secondaryContainer = Cinema.Card,
-    onSecondaryContainer = Color.White,
-    tertiary = Color.White,
-    background = Cinema.Background,
-    onBackground = Cinema.Text,
-    surface = Cinema.Background,
-    onSurface = Cinema.Text,
-    surfaceVariant = Cinema.Card,
-    onSurfaceVariant = Cinema.TextMuted,
-    surfaceContainerLowest = Cinema.Background,
-    surfaceContainerLow = Cinema.Card,
-    surfaceContainer = Cinema.Card,
-    surfaceContainerHigh = Cinema.CardHigh,
-    surfaceContainerHighest = Color(0xFF2E2E33),
-    outline = Color(0xFF48484D),
-    outlineVariant = Color(0xFF26262A),
-    error = Color(0xFFFF5A52),
-    inverseSurface = Color(0xFFF4F4F5),
-    inverseOnSurface = Color(0xFF111111),
-    inversePrimary = Color(0xFF111111),
+private fun Color.compositeOverBlack() = Color(red * alpha, green * alpha, blue * alpha, 1f)
+
+private fun scheme(p: Palette, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = p.accent, onPrimary = p.onAccent,
+    primaryContainer = p.surface, onPrimaryContainer = p.textPrimary,
+    secondary = p.accent, onSecondary = p.onAccent,
+    secondaryContainer = p.surface, onSecondaryContainer = p.textPrimary,
+    tertiary = p.accent, onTertiary = p.onAccent,
+    background = p.background, onBackground = p.textPrimary,
+    surface = p.background, onSurface = p.textPrimary,
+    surfaceVariant = p.surface, onSurfaceVariant = p.textSecondary,
+    surfaceContainerLowest = p.background, surfaceContainerLow = p.surface, surfaceContainer = p.surface,
+    surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surface,
+    outline = p.textSecondary.copy(alpha = 0.5f), outlineVariant = p.surface,
+    error = p.error, onError = p.background,
+    inverseSurface = p.textPrimary, inverseOnSurface = p.background, inversePrimary = p.accent,
+    surfaceTint = Color.Transparent,
 )
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF111111),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFF4F4F5),
-    onPrimaryContainer = Color(0xFF111111),
-    secondary = Color(0xFF111111),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF4F4F5),
-    onSecondaryContainer = Color(0xFF111111),
-    tertiary = Color(0xFF111111),
-    background = Color.White,
-    onBackground = Color(0xFF111111),
-    surface = Color.White,
-    onSurface = Color(0xFF111111),
-    surfaceVariant = Color(0xFFF4F4F5),
-    onSurfaceVariant = Color(0xFF8A8A8E),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF4F4F5),
-    surfaceContainer = Color(0xFFF4F4F5),
-    surfaceContainerHigh = Color(0xFFECECEE),
-    surfaceContainerHighest = Color(0xFFE4E4E7),
-    outline = Color(0xFFC7C7CC),
-    outlineVariant = Color(0xFFE9E9EC),
-    error = Color(0xFFE5342B),
-    inverseSurface = Color(0xFF1C1C1F),
-    inverseOnSurface = Color.White,
-    inversePrimary = Color.White,
-)
+private val Dark = scheme(Palettes.dark, true)
+private val Light = scheme(Palettes.light, false)
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(24.dp),
 )
