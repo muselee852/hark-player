@@ -7,8 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -253,7 +255,7 @@ private fun Controls(
                 val sub = listOf(ep.takeIf { it.isNotBlank() && it != a.videoTitle.trim() }.orEmpty(), a.mediaInfo)
                     .filter { it.isNotBlank() }.joinToString("  ")
                 if (fullscreen && sub.isNotEmpty()) {
-                    Text(sub, color = OnVideoMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sub, color = OnVideoMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (fullscreen && a.canSwitchLine) TextChip(if (a.isLive) "换源" else "线路") { onPanel() }
@@ -295,10 +297,10 @@ private fun Controls(
                     else if (a.isLive) Text("直播", color = OnVideo, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        // Minimal bar (user 12-18): 选集 · 倍速 · 画面; 内核 / 片头片尾 live in ··· 更多.
-                        if (a.nav.episodes.size > 1) TextChip("选集", bold = true) { onPanel() }
-                        if (!a.isLive) SpeedChip(a, onMenu)
+                        EngineChip(a)
                         AspectChip(a, onMenu)
+                        if (!a.isLive) SpeedChip(a, onMenu)
+                        if (a.nav.episodes.size > 1) TextChip("选集", bold = true) { onPanel() }
                     }
                 }
             } else {
@@ -341,8 +343,9 @@ private fun SeekSlider(a: BasePlayerActivity, poke: () -> Unit, modifier: Modifi
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Text(
         text,
         color = OnVideo,
@@ -350,9 +353,14 @@ private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = fa
         fontWeight = if (bold || selected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         modifier = Modifier.clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
     )
+}
+
+@Composable
+private fun EngineChip(a: BasePlayerActivity) {
+    TextChip(a.engineName) { a.switchEngine() }
 }
 
 /** 跳过片头 / 跳过片尾 · 下一集: shown 2 s, fades out by itself; tap to accept. */
