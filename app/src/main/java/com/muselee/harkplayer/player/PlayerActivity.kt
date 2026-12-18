@@ -14,6 +14,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -31,6 +32,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.muselee.harkplayer.data.Http
 import com.muselee.harkplayer.log.AppLog
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** ExoPlayer core. Controls, gestures and episodes come from [BasePlayerActivity]. */
 @OptIn(UnstableApi::class)
@@ -44,6 +47,8 @@ class PlayerActivity : BasePlayerActivity() {
     private var videoFormat: Format? = null
     private var audioFormat: Format? = null
     private var droppedFrames = 0
+    /** Whole-file length per media URL, read from its HTTP responses (for the size in [mediaInfo]). */
+    private val sizes = ConcurrentHashMap<String, Long>()
     /** Already handed to mpv (temp files then belong to mpv), or one auto-switch tried for this video. */
     private var switched = false
 
@@ -83,7 +88,21 @@ class PlayerActivity : BasePlayerActivity() {
             .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }.toMutableMap()
         intent.getStringExtra(PlayerLauncher.EXTRA_REFERER)?.takeIf { it.isNotBlank() }?.let { headers.putIfAbsent("Referer", it) }
         val ua = headers.keys.firstOrNull { it.equals("User-Agent", true) }?.let { headers.remove(it) }
-        val http = OkHttpDataSource.Factory(Http.client).setUserAgent(ua ?: Http.USER_AGENT).setDefaultRequestProperties(headers)
+        // Same client (shared pool); the interceptor only reads response headers to learn the file size.
+        val client = Http.client.newBuilder().addInterceptor { chain ->
+            val req = chain.request()
+            val resp = chain.proceed(req)
+            val type = resp.header("Content-Type").orEmpty().lowercase()
+            // HLS / DASH / text playlists: their length is not the video size.
+            if (!live && MediaTypes.guess(req.url.toString()) == null &&
+                !type.contains("mpegurl") && !type.contains("dash") && !type.startsWith("text/")) {
+                MediaInfoText.totalLength(resp.code, resp.header("Content-Range"), resp.body.contentLength())?.let { total ->
+                    if (sizes.put(req.url.toString(), total) != total) runOnUiThread { updateMediaInfo() }
+                }
+            }
+            resp
+        }.build()
+        val http = OkHttpDataSource.Factory(client).setUserAgent(ua ?: Http.USER_AGENT).setDefaultRequestProperties(headers)
         val dataSource = DefaultDataSource.Factory(this, http)
 
         return ExoPlayer.Builder(this, renderers)
@@ -143,6 +162,7 @@ class PlayerActivity : BasePlayerActivity() {
         switched = false
         player?.release()
         videoFormat = null; audioFormat = null; videoDecoder = ""; audioDecoder = ""; droppedFrames = 0
+        sizes.clear(); mediaInfo = ""
         positionMs = 0; durationMs = 0
         val exo = buildPlayer()
         player = exo
@@ -172,6 +192,7 @@ class PlayerActivity : BasePlayerActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             droppedFrames = 0
             episodeTitle = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+            updateMediaInfo()
             onEpisodeStarted()
         }
 
@@ -225,6 +246,16 @@ class PlayerActivity : BasePlayerActivity() {
             if (audioDecoder.isNotEmpty()) append("\n音频解码器 $audioDecoder")
             append("\n丢帧 $droppedFrames")
         }
+        updateMediaInfo()
+    }
+
+    private fun updateMediaInfo() {
+        val v = videoFormat
+        val key = player?.currentMediaItem?.localConfiguration?.uri?.toString()?.toHttpUrlOrNull()?.toString()
+        val hdr = v != null && (v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+            v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG)
+        mediaInfo = MediaInfoText.format(v?.width ?: 0, v?.height ?: 0, (v?.frameRate ?: -1f).toDouble(),
+            if (live) 0 else key?.let { sizes[it] } ?: 0, hdr)
     }
 
     private fun isSoftware(name: String) = name.lowercase().let {

@@ -54,6 +54,9 @@ internal fun PortraitPage(a: BasePlayerActivity, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(info?.name ?: a.videoTitle.ifBlank { a.episodeTitle }, style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // "4K 50帧 26GB": the portrait top bar over the video is too small, so it sits under the title here.
+        if (a.mediaInfo.isNotEmpty()) Text(a.mediaInfo, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         if (info != null) {
             val meta = DetailInfo.metaLine(info.tags, nav.episodes.size, info.remarks)
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

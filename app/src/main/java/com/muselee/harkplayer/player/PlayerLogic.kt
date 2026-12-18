@@ -28,7 +28,19 @@ object SkipLogic {
     /** True once playback enters the outro of a video with a known length. */
     fun atOutro(positionMs: Long, durationMs: Long, outroMs: Long): Boolean =
         outroMs > 0 && durationMs > outroMs && positionMs >= durationMs - outroMs
+
+    /**
+     * Which 2-second "skip" chip to show now (nothing is skipped automatically, user 12-18).
+     * Intro: once per episode, when it opens inside the saved intro. Outro: once, on reaching the saved outro, only if a next episode exists.
+     */
+    fun prompt(positionMs: Long, durationMs: Long, rule: SkipRule, introAsked: Boolean, outroAsked: Boolean, hasNext: Boolean): SkipPrompt? = when {
+        !introAsked && durationMs > 0 && introTarget(positionMs, rule.introMs) != null -> SkipPrompt.INTRO
+        !outroAsked && hasNext && atOutro(positionMs, durationMs, rule.outroMs) -> SkipPrompt.OUTRO
+        else -> null
+    }
 }
+
+enum class SkipPrompt(val label: String) { INTRO("跳过片头"), OUTRO("跳过片尾 · 下一集") }
 
 /** 定时关闭: a clock deadline, or stop when the current episode ends. */
 data class SleepTimer(val deadlineMs: Long? = null, val stopsAtEpisodeEnd: Boolean = false, val label: String = "") {
@@ -88,4 +100,50 @@ val PLAYER_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
 fun formatTime(ms: Long): String {
     val t = (ms / 1000).coerceAtLeast(0)
     return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t % 3600 / 60, t % 60) else "%02d:%02d".format(t / 60, t % 60)
+}
+
+/** The small grey line under the player title: "4K HDR 50帧 26GB". Empty when nothing is known (line hidden). */
+object MediaInfoText {
+    fun format(width: Int, height: Int, fps: Double, bytes: Long, hdr: Boolean = false): String =
+        listOfNotNull(
+            resolution(width, height),
+            "HDR".takeIf { hdr && height > 0 },
+            fps.takeIf { it > 0 }?.let { "${it.roundToInt()}帧" },
+            size(bytes),
+        ).joinToString(" ")
+
+    /**
+     * Label from the short side; the long side also counts so wide films (3840x1600, 1920x800) keep their class
+     * and portrait clips (1080x1920) are judged by their width.
+     */
+    fun resolution(width: Int, height: Int): String? {
+        if (height <= 0) return null
+        val short = if (width > 0) minOf(width, height) else height
+        val long = maxOf(width, height)
+        return when {
+            short >= 2000 || long >= 3600 -> "4K"
+            short >= 1400 || long >= 2500 -> "2K"
+            short >= 1000 || long >= 1900 -> "1080P"
+            short >= 700 || long >= 1260 -> "720P"
+            else -> "${short}P"
+        }
+    }
+
+    /** 26GB / 6.3GB / 850MB (binary units, like file managers). Null when unknown. */
+    fun size(bytes: Long): String? {
+        if (bytes <= 0) return null
+        val gb = bytes / 1024.0 / 1024 / 1024
+        if (gb >= 1) {
+            val text = if (gb >= 10) gb.roundToInt().toString() else "%.1f".format(java.util.Locale.US, gb).removeSuffix(".0")
+            return "${text}GB"
+        }
+        return "${(bytes / 1024.0 / 1024).roundToInt().coerceAtLeast(1)}MB"
+    }
+
+    /** Whole-file length from an HTTP response: "bytes 0-1/TOTAL" on a 206, Content-Length on a 200. */
+    fun totalLength(code: Int, contentRange: String?, contentLength: Long): Long? = when {
+        contentRange != null -> contentRange.substringAfterLast('/').trim().toLongOrNull()?.takeIf { it > 0 }
+        code == 200 && contentLength > 0 -> contentLength
+        else -> null
+    }
 }

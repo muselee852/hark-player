@@ -56,6 +56,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     var error by mutableStateOf<String?>(null)
     var errorDetail by mutableStateOf("")
     var info by mutableStateOf("")
+    /** "4K 50帧 26GB" under the title; empty = unknown (line hidden). */
+    var mediaInfo by mutableStateOf("")
     var aspect by mutableStateOf(AspectMode.FIT)
     var switching by mutableStateOf<String?>(null)
     var pip by mutableStateOf(false)
@@ -63,6 +65,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     var indicator by mutableStateOf<Indicator?>(null)
     var sleep by mutableStateOf(SleepTimer.OFF)
     var skip by mutableStateOf(SkipRule())
+    /** Floating 跳过片头 / 跳过片尾 chip, shown for 2 s. */
+    var skipPrompt by mutableStateOf<SkipPrompt?>(null)
     var backgroundMode by mutableIntStateOf(0)
     var boostSpeed by mutableFloatStateOf(2f)
     var boosting by mutableStateOf(false)
@@ -76,6 +80,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     private var pausedByStop = false
     private var lastProgressAt = 0L
     private var indicatorJob: Job? = null
+    private var promptJob: Job? = null
     private var switchJob: Job? = null
     private var speedBeforeBoost = 1f
 
@@ -138,6 +143,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     protected fun onEpisodeStarted() {
         introChecked = false
         outroDone = false
+        skipPrompt = null
         error = null
         switching = null
         switchJob?.cancel()
@@ -159,14 +165,12 @@ abstract class BasePlayerActivity : ComponentActivity() {
     private fun tick() {
         val pos = positionMs
         val dur = durationMs
-        if (!introChecked && dur > 0 && playing) {
-            introChecked = true
-            SkipLogic.introTarget(pos, skip.introMs)?.let { seekTo(it); flash("已跳过片头") }
-        }
-        if (!outroDone && playing && SkipLogic.atOutro(pos, dur, skip.outroMs)) {
-            outroDone = true
-            flash("已跳过片尾")
-            onEpisodeFinished()
+        if (playing) {
+            // The intro question is asked once, at the first playing tick with a known length (resume past it = no chip).
+            val p = SkipLogic.prompt(pos, dur, skip, introChecked, outroDone, hasNext())
+            if (dur > 0) introChecked = true
+            if (p == SkipPrompt.OUTRO) outroDone = true
+            if (p != null) showSkipPrompt(p)
         }
         if (sleep.expired(System.currentTimeMillis())) {
             sleep = SleepTimer.OFF; onSleepChanged()
@@ -304,17 +308,32 @@ abstract class BasePlayerActivity : ComponentActivity() {
 
     fun markIntro() {
         skip = skip.markIntro(positionMs); prefs.setSkipRule(seriesKey, skip)
-        flash("片头设为 ${formatTime(skip.introMs)}，本剧每集自动跳过（长按清除）")
+        flash("片头结束设为 ${formatTime(skip.introMs)}，本剧每集开头会提示跳过")
     }
 
     fun markOutro() {
         if (durationMs <= 0) { flash("直播无法设置片尾"); return }
         skip = skip.markOutro(positionMs, durationMs); prefs.setSkipRule(seriesKey, skip)
-        flash("片尾设为最后 ${formatTime(skip.outroMs)}，到点自动下一集（长按清除）")
+        flash("片尾设为最后 ${formatTime(skip.outroMs)}，到点会提示下一集")
     }
 
-    fun clearIntro() { skip = skip.copy(introMs = 0); prefs.setSkipRule(seriesKey, skip); flash("已清除片头") }
-    fun clearOutro() { skip = skip.copy(outroMs = 0); prefs.setSkipRule(seriesKey, skip); flash("已清除片尾") }
+    fun clearSkip() { skip = SkipRule(); prefs.setSkipRule(seriesKey, skip); skipPrompt = null; flash("已清除片头片尾") }
+
+    private fun showSkipPrompt(p: SkipPrompt) {
+        skipPrompt = p
+        promptJob?.cancel()
+        promptJob = lifecycleScope.launch { delay(2000); if (skipPrompt == p) skipPrompt = null }
+    }
+
+    /** Tap on the chip: jump past the intro, or go to the next episode. */
+    fun acceptSkipPrompt() {
+        when (skipPrompt) {
+            SkipPrompt.INTRO -> seekTo(skip.introMs)
+            SkipPrompt.OUTRO -> nextEpisode()
+            null -> {}
+        }
+        skipPrompt = null
+    }
 
     fun chooseSleep(t: SleepTimer) {
         sleep = t; onSleepChanged()

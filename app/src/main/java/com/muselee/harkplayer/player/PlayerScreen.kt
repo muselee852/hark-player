@@ -7,10 +7,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -144,6 +142,9 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
                         if (a.locked) LockOnly(a)
                         else Controls(a, fullscreen, onPanel = { panel = true }, onMenu = { menuOpen = it }, onInfo = { showInfo = !showInfo }, poke = { poke++ })
                     }
+                    SkipChip(a, Modifier.align(Alignment.BottomStart)
+                        .then(if (fullscreen) Modifier.safeDrawingPadding() else Modifier)
+                        .padding(start = 16.dp, bottom = if (fullscreen) 96.dp else 48.dp))
                     a.indicator?.let { IndicatorPill(it, Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 40.dp)) }
                     if (showInfo) InfoBox(a.info, Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp))
                 }
@@ -248,8 +249,11 @@ private fun Controls(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Drop a raw file extension (".mp4") and hide the line when it only repeats the title (user 12-18).
                 val ep = a.episodeTitle.replace(Regex("""\.(mp4|mkv|ts|m3u8|flv|avi|mov|webm|rmvb|wmv|iso)$""", RegexOption.IGNORE_CASE), "").trim()
-                if (fullscreen && ep.isNotBlank() && ep != a.videoTitle.trim()) {
-                    Text(ep, color = OnVideoMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Second line: episode name (when it adds something) + "4K 50帧 26GB" format line (user 12-18).
+                val sub = listOf(ep.takeIf { it.isNotBlank() && it != a.videoTitle.trim() }.orEmpty(), a.mediaInfo)
+                    .filter { it.isNotBlank() }.joinToString("  ")
+                if (fullscreen && sub.isNotEmpty()) {
+                    Text(sub, color = OnVideoMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (fullscreen && a.canSwitchLine) TextChip(if (a.isLive) "换源" else "线路") { onPanel() }
@@ -291,14 +295,10 @@ private fun Controls(
                     else if (a.isLive) Text("直播", color = OnVideo, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        if (!a.isLive) {
-                            IntroChip(a, intro = true)
-                            IntroChip(a, intro = false)
-                        }
-                        EngineChip(a)
-                        AspectChip(a, onMenu)
-                        if (!a.isLive) SpeedChip(a, onMenu)
+                        // Minimal bar (user 12-18): 选集 · 倍速 · 画面; 内核 / 片头片尾 live in ··· 更多.
                         if (a.nav.episodes.size > 1) TextChip("选集", bold = true) { onPanel() }
+                        if (!a.isLive) SpeedChip(a, onMenu)
+                        AspectChip(a, onMenu)
                     }
                 }
             } else {
@@ -341,9 +341,8 @@ private fun SeekSlider(a: BasePlayerActivity, poke: () -> Unit, modifier: Modifi
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
     Text(
         text,
         color = OnVideo,
@@ -351,23 +350,21 @@ private fun TextChip(text: String, bold: Boolean = false, selected: Boolean = fa
         fontWeight = if (bold || selected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         modifier = Modifier.clip(MaterialTheme.shapes.small)
-            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
     )
 }
 
+/** 跳过片头 / 跳过片尾 · 下一集: shown 2 s, fades out by itself; tap to accept. */
 @Composable
-private fun IntroChip(a: BasePlayerActivity, intro: Boolean) {
-    val ms = if (intro) a.skip.introMs else a.skip.outroMs
-    val label = (if (intro) "片头" else "片尾") + if (ms > 0) " ${formatTime(ms)}" else ""
-    TextChip(label, selected = ms > 0,
-        onLongClick = { if (intro) a.clearIntro() else a.clearOutro() },
-    ) { if (intro) a.markIntro() else a.markOutro() }
-}
-
-@Composable
-private fun EngineChip(a: BasePlayerActivity) {
-    TextChip(a.engineName) { a.switchEngine() }
+private fun SkipChip(a: BasePlayerActivity, modifier: Modifier) {
+    var last by remember { mutableStateOf(SkipPrompt.INTRO) }
+    a.skipPrompt?.let { last = it }
+    AnimatedVisibility(a.skipPrompt != null, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
+        Text(last.label, color = OnVideo, fontSize = 14.sp, maxLines = 1,
+            modifier = Modifier.clip(CircleShape).background(Scrim).clickable { a.acceptSkipPrompt() }
+                .padding(horizontal = 16.dp, vertical = 8.dp))
+    }
 }
 
 @Composable
@@ -411,6 +408,12 @@ private fun MoreMenu(a: BasePlayerActivity, onMenu: (Boolean) -> Unit, onInfo: (
                 DropdownMenuItem(text = { Text("离开时：${PlayerPrefs.BACKGROUND_LABELS[a.backgroundMode]}") }, onClick = { a.cycleBackgroundMode() })
                 DropdownMenuItem(text = { Text("定时关闭：${if (a.sleep.active) a.sleep.label else "关"}") }, onClick = { timer = true })
                 DropdownMenuItem(text = { Text("长按倍速：${BasePlayerActivity.fmtSpeed(a.boostSpeed)}") }, onClick = { a.cycleBoost() })
+                if (!a.isLive) {
+                    DropdownMenuItem(text = { Text("设当前为片头结束") }, onClick = { close(); a.markIntro() })
+                    DropdownMenuItem(text = { Text("设当前为片尾开始") }, onClick = { close(); a.markOutro() })
+                    if (a.skip.introMs > 0 || a.skip.outroMs > 0)
+                        DropdownMenuItem(text = { Text("清除片头片尾") }, onClick = { close(); a.clearSkip() })
+                }
                 DropdownMenuItem(text = { Text("切换音轨") }, onClick = { close(); a.cycleAudio() })
                 DropdownMenuItem(text = { Text("切换字幕") }, onClick = { close(); a.cycleSubtitle() })
                 DropdownMenuItem(text = { Text("内核：${a.engineName}（点击切换）") }, onClick = { close(); a.switchEngine() })

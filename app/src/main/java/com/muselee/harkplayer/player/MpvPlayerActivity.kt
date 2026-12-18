@@ -34,6 +34,12 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     private var started = false
     /** Handed over to ExoPlayer: the temp cloud files belong to it now. */
     private var switched = false
+    // For [mediaInfo]; updated from observed properties.
+    private var vw = 0L
+    private var vh = 0L
+    private var fps = 0.0
+    private var fileSize = 0L
+    private var gamma = ""
 
     override val engineName = "mpv"
     override val isLive = false
@@ -96,6 +102,11 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
             "duration" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
             "pause" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             "paused-for-cache" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
+            "width" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+            "height" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+            "file-size" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+            "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+            "video-params/gamma" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
         ).forEach { (p, f) -> mpv.observeProperty(p, f) }
         applySpeed(speed)
         return true
@@ -171,6 +182,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
             when (property) {
                 "time-pos" -> positionMs = (value * 1000).toLong()
                 "duration" -> durationMs = (value * 1000).toLong()
+                "container-fps" -> { fps = value; updateMediaInfo() }
             }
         }
     }
@@ -184,9 +196,40 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         }
     }
 
-    override fun eventProperty(property: String) {}
-    override fun eventProperty(property: String, value: Long) {}
-    override fun eventProperty(property: String, value: String) {}
+    /** Property became unavailable (no file / no video): forget it. */
+    override fun eventProperty(property: String) {
+        main.post {
+            when (property) {
+                "width" -> vw = 0
+                "height" -> vh = 0
+                "file-size" -> fileSize = 0
+                "container-fps" -> fps = 0.0
+                "video-params/gamma" -> gamma = ""
+                else -> return@post
+            }
+            updateMediaInfo()
+        }
+    }
+
+    override fun eventProperty(property: String, value: Long) {
+        main.post {
+            when (property) {
+                "width" -> vw = value
+                "height" -> vh = value
+                "file-size" -> fileSize = value
+                else -> return@post
+            }
+            updateMediaInfo()
+        }
+    }
+
+    override fun eventProperty(property: String, value: String) {
+        if (property == "video-params/gamma") main.post { gamma = value; updateMediaInfo() }
+    }
+
+    private fun updateMediaInfo() {
+        mediaInfo = MediaInfoText.format(vw.toInt(), vh.toInt(), fps, fileSize, hdr = gamma == "pq" || gamma == "hlg")
+    }
 
     override fun event(eventId: Int) {
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {

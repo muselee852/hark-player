@@ -90,4 +90,63 @@ class PlayerLogicTest {
         assertEquals("1:02:03", formatTime(3_723_000))
         assertEquals("00:00", formatTime(-5))
     }
+
+    // ---- 标题下的格式行 ----
+    @Test fun mediaInfoLineJoinsResolutionFpsSize() {
+        assertEquals("4K 50帧 26GB", MediaInfoText.format(3840, 2160, 50.0, 26L * 1024 * 1024 * 1024))
+        assertEquals("1080P 24帧 6.3GB", MediaInfoText.format(1920, 1080, 23.976, (6.3 * 1024 * 1024 * 1024).toLong()))
+        assertEquals("4K HDR 60帧", MediaInfoText.format(3840, 2160, 59.94, 0, hdr = true))
+        assertEquals("720P", MediaInfoText.format(1280, 720, -1.0, -1))          // live: unknown fps / size dropped
+        assertEquals("850MB", MediaInfoText.format(0, 0, 0.0, 850L * 1024 * 1024)) // no video yet
+        assertEquals("", MediaInfoText.format(0, 0, 0.0, 0))                       // nothing known: line hidden
+    }
+
+    @Test fun resolutionLabels() {
+        assertEquals("4K", MediaInfoText.resolution(3840, 1600))   // wide film keeps its class
+        assertEquals("2K", MediaInfoText.resolution(2560, 1440))
+        assertEquals("1080P", MediaInfoText.resolution(1920, 800))
+        assertEquals("1080P", MediaInfoText.resolution(1080, 1920)) // portrait clip
+        assertEquals("720P", MediaInfoText.resolution(1280, 720))
+        assertEquals("480P", MediaInfoText.resolution(854, 480))
+        assertEquals("576P", MediaInfoText.resolution(0, 576))      // width unknown
+        assertNull(MediaInfoText.resolution(1920, 0))
+    }
+
+    @Test fun sizeText() {
+        val gb = 1024L * 1024 * 1024
+        assertEquals("26GB", MediaInfoText.size(26 * gb + gb / 3))
+        assertEquals("1GB", MediaInfoText.size(gb))
+        assertEquals("1.5GB", MediaInfoText.size(gb * 3 / 2))
+        assertEquals("850MB", MediaInfoText.size(850L * 1024 * 1024))
+        assertEquals("1MB", MediaInfoText.size(10))
+        assertNull(MediaInfoText.size(0))
+    }
+
+    @Test fun totalLengthFromHttpHeaders() {
+        assertEquals(27_917_287_424L, MediaInfoText.totalLength(206, "bytes 0-1023/27917287424", 1024))
+        assertNull(MediaInfoText.totalLength(206, "bytes 0-1023/*", 1024))
+        assertEquals(5000L, MediaInfoText.totalLength(200, null, 5000))
+        assertNull(MediaInfoText.totalLength(206, null, 1024))     // partial without a total: unknown
+        assertNull(MediaInfoText.totalLength(200, null, -1))
+    }
+
+    // ---- 跳过片头 / 片尾 提示 ----
+    @Test fun introChipOnlyWhenOpeningInsideSavedIntro() {
+        val rule = SkipRule(introMs = 90_000, outroMs = 120_000)
+        val dur = 45 * 60_000L
+        assertEquals(SkipPrompt.INTRO, SkipLogic.prompt(0, dur, rule, introAsked = false, outroAsked = false, hasNext = true))
+        assertNull(SkipLogic.prompt(0, dur, rule, introAsked = true, outroAsked = false, hasNext = true))      // asked once already
+        assertNull(SkipLogic.prompt(600_000, dur, rule, introAsked = false, outroAsked = false, hasNext = true)) // resumed past the intro
+        assertNull(SkipLogic.prompt(0, dur, SkipRule(), introAsked = false, outroAsked = false, hasNext = true)) // nothing saved
+        assertNull(SkipLogic.prompt(0, 0, rule, introAsked = false, outroAsked = false, hasNext = true))      // length unknown yet
+    }
+
+    @Test fun outroChipOnceAtSavedOutroWhenNextEpisodeExists() {
+        val rule = SkipRule(introMs = 0, outroMs = 120_000)
+        val dur = 45 * 60_000L
+        assertNull(SkipLogic.prompt(dur - 121_000, dur, rule, introAsked = true, outroAsked = false, hasNext = true))
+        assertEquals(SkipPrompt.OUTRO, SkipLogic.prompt(dur - 120_000, dur, rule, introAsked = true, outroAsked = false, hasNext = true))
+        assertNull(SkipLogic.prompt(dur - 60_000, dur, rule, introAsked = true, outroAsked = true, hasNext = true))  // shown already
+        assertNull(SkipLogic.prompt(dur - 60_000, dur, rule, introAsked = true, outroAsked = false, hasNext = false)) // last episode
+    }
 }
