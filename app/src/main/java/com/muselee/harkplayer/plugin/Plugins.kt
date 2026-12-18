@@ -150,7 +150,23 @@ object Plugins {
 
     // ---- video ----
 
-    suspend fun home(id: String): VodPage = PluginVideo.page(call(id, "home"), id, 1)
+    suspend fun home(id: String): VodPage = PluginVideo.page(call(id, "home", refreshArg(id)), id, 1)
+
+    // 一键更新插件: the next home / category call of every plugin passes `refresh: true`, so plugins that keep their
+    // own list cache (e.g. a remote list re-read only every 30 min) fetch the updated content now.
+    @Volatile private var refreshGen = 0
+    private val sentGen = ConcurrentHashMap<String, Int>()
+
+    /** After 一键更新插件: restart every plugin (drops in-memory caches) and ask each for fresh content once. */
+    fun reset() {
+        runtimes.keys.toList().forEach(::drop)
+        refreshGen++
+    }
+
+    private fun refreshArg(id: String): Map<String, JsonElement> {
+        val gen = refreshGen
+        return if (gen > 0 && sentGen.put(id, gen) != gen) mapOf("refresh" to JsonPrimitive(true)) else emptyMap()
+    }
 
     /** Home plus, when the plugin has a filterPanel, a 筛选 category carrying its rows. A failing panel only loses 筛选. */
     suspend fun homeWithFilters(id: String): VodPage {
@@ -165,7 +181,7 @@ object Plugins {
 
     suspend fun category(id: String, categoryId: String, page: Int, extend: Map<String, String> = emptyMap(),
                          next: Map<String, String> = emptyMap()): VodPage =
-        PluginVideo.page(call(id, "category", PluginVideo.categoryArgs(categoryId, page, extend, next)), id, page)
+        PluginVideo.page(call(id, "category", PluginVideo.categoryArgs(categoryId, page, extend, next) + refreshArg(id)), id, page)
 
     suspend fun search(id: String, keyword: String, page: Int): VodPage =
         PluginVideo.page(call(id, "search", mapOf("keyword" to JsonPrimitive(keyword), "page" to JsonPrimitive(page))), id, page)

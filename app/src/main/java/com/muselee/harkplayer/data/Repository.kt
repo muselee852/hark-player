@@ -79,6 +79,7 @@ class Repository(private val fetch: suspend (String) -> String = Http::get) {
         progress(urls.size, total)
         val r = PluginUpdate.runAll(tasks) { progress(urls.size + it, total) }
         Spiders.reset()
+        Plugins.reset()
         if (only != null) return if (tasks.isEmpty()) UpdateResult(0, listOf(only.name)) else r
         return UpdateResult(r.ok + urls.size - failedSubs.size, failedSubs + r.failed)
     }
