@@ -246,8 +246,10 @@ private fun Controls(
             Column(Modifier.weight(1f)) {
                 Text(a.videoTitle.ifBlank { a.episodeTitle }, color = OnVideo, fontSize = if (fullscreen) 17.sp else 15.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (fullscreen && a.episodeTitle.isNotBlank() && a.episodeTitle != a.videoTitle) {
-                    Text(a.episodeTitle, color = OnVideoMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Drop a raw file extension (".mp4") and hide the line when it only repeats the title (user 12-18).
+                val ep = a.episodeTitle.replace(Regex("""\.(mp4|mkv|ts|m3u8|flv|avi|mov|webm|rmvb|wmv|iso)$""", RegexOption.IGNORE_CASE), "").trim()
+                if (fullscreen && ep.isNotBlank() && ep != a.videoTitle.trim()) {
+                    Text(ep, color = OnVideoMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (fullscreen && a.canSwitchLine) TextChip(if (a.isLive) "换源" else "线路") { onPanel() }

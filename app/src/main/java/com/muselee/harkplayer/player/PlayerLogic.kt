@@ -71,7 +71,8 @@ object GestureMath {
 
 /** 画面比例. [ratio] = forced shape of the picture box; [engine] = how the core fills that box. */
 enum class AspectMode(val label: String, val ratio: Float?, val engine: Fill) {
-    FIT("适应", null, Fill.FIT),
+    // 原始 = the source's own aspect ratio, scaled to fit the screen; it is the default (user 12-18).
+    FIT("原始", null, Fill.FIT),
     FILL("填充", null, Fill.CROP),
     R16_9("16:9", 16f / 9f, Fill.STRETCH),
     R4_3("4:3", 4f / 3f, Fill.STRETCH),
