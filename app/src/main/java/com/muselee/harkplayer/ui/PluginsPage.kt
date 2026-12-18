@@ -171,6 +171,8 @@ private fun PluginRow(s: Site, state: UiState, needLogin: Boolean, vm: MainViewM
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 val tag = when { !s.supported -> "失效"; needLogin -> "需登录"; else -> "" }
+                if (manifest?.adult == true) Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp))
                 if (tag.isNotEmpty()) Text(tag, style = MaterialTheme.typography.labelSmall, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp))
             }

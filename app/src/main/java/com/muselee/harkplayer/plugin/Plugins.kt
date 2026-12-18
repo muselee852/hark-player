@@ -39,14 +39,13 @@ object Plugins {
         val sub = PluginFormat.parseSubscription(o, url)
         val sites = mutableListOf<Site>()
         for (e in sub.plugins) {
-            if (e.adult) { AppLog.i(TAG, "跳过成人插件 ${e.name}（本 App 不显示成人内容）"); continue }
             val b = runCatching { installFrom(e.manifest, fetch) }.getOrElse { err ->
                 AppLog.w(TAG, "插件 ${e.name} 安装/更新失败：${err.message}")
                 installed(e.id)?.also { AppLog.i(TAG, "插件 ${e.name} 使用已安装的 v${it.manifest.version}") }
             } ?: continue
             sites += site(b)
         }
-        sub.cms.filterNot { it.adult }.forEach { sites += Site("cms:${it.api}", it.name, 1, it.api, true) }
+        sub.cms.forEach { sites += Site("cms:${it.api}", it.name, 1, it.api, true) }
         AppLog.i(TAG, "订阅「${sub.name}」：${sites.size} 个片源")
         return SubscriptionConfig(sites, emptyList())
     }
@@ -58,7 +57,7 @@ object Plugins {
     fun updateTasks(url: String, raw: String, fetch: suspend (String) -> String): List<com.muselee.harkplayer.data.UpdateTask> {
         val o = runCatching { PluginFormat.json.parseToJsonElement(raw.trim().removePrefix("\uFEFF")) as? JsonObject }.getOrNull() ?: return emptyList()
         return when (PluginFormat.detect(o)) {
-            PluginFormat.Kind.SUBSCRIPTION -> PluginFormat.parseSubscription(o, url).plugins.filterNot { it.adult }
+            PluginFormat.Kind.SUBSCRIPTION -> PluginFormat.parseSubscription(o, url).plugins
                 .map { e -> com.muselee.harkplayer.data.UpdateTask(e.name, "plugin:${e.id}") { installFrom(e.manifest, fetch) } }
             PluginFormat.Kind.BUNDLE, PluginFormat.Kind.MANIFEST ->
                 listOf(com.muselee.harkplayer.data.UpdateTask(url.substringAfterLast('/').take(40), "url:$url") { installFrom(url) { if (it == url) raw else fetch(it) } })

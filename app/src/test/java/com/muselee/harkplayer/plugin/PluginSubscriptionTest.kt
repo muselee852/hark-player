@@ -34,14 +34,15 @@ class PluginSubscriptionTest {
             when (url) {
                 "https://sub.example.com/k/subscription.json" -> sub
                 "https://sub.example.com/k/packages/a.pandaplugin" -> bundle("com.a")
+                "https://sub.example.com/k/packages/x.pandaplugin" -> bundle("com.x")
                 else -> error("unexpected $url")
             }
         }
         val c = repo.loadSubscription("https://sub.example.com/k/subscription.json")
-        assertEquals(listOf("com.a", "https://cms.example.com/api.php/provide/vod/"), c.sites.map { it.api })
+        // 18+ plugins are installed like any other (user, 12-18: don't hide adult content; the 插件 page tags them 18+).
+        assertEquals(listOf("com.a", "com.x", "https://cms.example.com/api.php/provide/vod/"), c.sites.map { it.api })
         assertEquals(Site.PLUGIN, c.sites[0].type)
         assertTrue(c.sites[0].searchable)
-        assertTrue(fetched.none { it.contains("x.pandaplugin") })
     }
 
     @Test fun singleBundleUrlAndManifestUrl() = runTest {
