@@ -13,6 +13,8 @@ data class Site(
     val searchable: Boolean,
     val ext: String = "",
     val jar: String = "",
+    /** Which subscription it came from (host of the url), for the 插件 page. */
+    val from: String = "",
 ) {
     val isJsSpider: Boolean get() = type == 3 && api.substringBefore('?').endsWith(".js")
     val isJarSpider: Boolean get() = type == 3 && api.startsWith("csp_") && jar.isNotBlank()
@@ -75,9 +77,26 @@ data class Vod(
     val nextPage: Int? = null,
     val nextCursor: String? = null,
     val images: List<String> = emptyList(),
+    val year: String = "",
+    val area: String = "",
+    val director: String = "",
+    val actor: String = "",
+    val typeName: String = "",
+    /** Key of the [Site] this item came from (set when a detail page opens it). */
+    val siteKey: String = "",
 )
 
-data class VodPage(val categories: List<Category>, val videos: List<Vod>, val pageCount: Int)
+/**
+ * [filters]: category id → its filter rows (TVBox `filters`; a plugin's filterPanel under [Filters.PANEL_ID]).
+ * [next]: extra paging values a plugin returned (offset / sessionId) to send with the next page.
+ */
+data class VodPage(val categories: List<Category>, val videos: List<Vod>, val pageCount: Int,
+                   val filters: Map<String, List<Filter>> = emptyMap(), val next: Map<String, String> = emptyMap())
+
+/** One filter row: [key] is sent to the spider with the chosen [FilterValue.value]; [multi]: several values may be picked. */
+data class Filter(val key: String, val name: String, val values: List<FilterValue>, val multi: Boolean = false)
+
+data class FilterValue(val name: String, val value: String)
 
 data class Channel(val name: String, val urls: List<String>, val logo: String = "")
 

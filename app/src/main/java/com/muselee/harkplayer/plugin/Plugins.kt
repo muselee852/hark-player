@@ -51,6 +51,21 @@ object Plugins {
         return SubscriptionConfig(sites, emptyList())
     }
 
+    /**
+     * 一键更新插件: one task per plugin a subscription / bundle url lists. [raw] is the url's already fetched text.
+     * [installFrom] writes the new copy only after it downloaded and parsed, so a failed plugin keeps its old copy.
+     */
+    fun updateTasks(url: String, raw: String, fetch: suspend (String) -> String): List<com.muselee.harkplayer.data.UpdateTask> {
+        val o = runCatching { PluginFormat.json.parseToJsonElement(raw.trim().removePrefix("\uFEFF")) as? JsonObject }.getOrNull() ?: return emptyList()
+        return when (PluginFormat.detect(o)) {
+            PluginFormat.Kind.SUBSCRIPTION -> PluginFormat.parseSubscription(o, url).plugins.filterNot { it.adult }
+                .map { e -> com.muselee.harkplayer.data.UpdateTask(e.name, "plugin:${e.id}") { installFrom(e.manifest, fetch) } }
+            PluginFormat.Kind.BUNDLE, PluginFormat.Kind.MANIFEST ->
+                listOf(com.muselee.harkplayer.data.UpdateTask(url.substringAfterLast('/').take(40), "url:$url") { installFrom(url) { if (it == url) raw else fetch(it) } })
+            else -> emptyList()
+        }
+    }
+
     /** A bundle (`.idjplugin` / `.pandaplugin`) or a bare manifest.json whose entry script sits next to it. */
     suspend fun installFrom(url: String, fetch: suspend (String) -> String): PluginBundle {
         val text = fetch(url)
@@ -138,8 +153,20 @@ object Plugins {
 
     suspend fun home(id: String): VodPage = PluginVideo.page(call(id, "home"), id, 1)
 
-    suspend fun category(id: String, categoryId: String, page: Int): VodPage =
-        PluginVideo.page(call(id, "category", mapOf("id" to JsonPrimitive(categoryId), "page" to JsonPrimitive(page), "filters" to JsonObject(emptyMap()))), id, page)
+    /** Home plus, when the plugin has a filterPanel, a 筛选 category carrying its rows. A failing panel only loses 筛选. */
+    suspend fun homeWithFilters(id: String): VodPage {
+        val home = home(id)
+        if (!has(id, "filterPanel")) return home
+        val rows = runCatching { com.muselee.harkplayer.data.Filters.parsePanel(call(id, "filterPanel")) }
+            .onFailure { AppLog.w(TAG, "$id.filterPanel 失败：${it.message}") }.getOrDefault(emptyList())
+        if (rows.isEmpty()) return home
+        return home.copy(categories = home.categories + com.muselee.harkplayer.data.Category(com.muselee.harkplayer.data.Filters.PANEL_ID, "筛选"),
+            filters = mapOf(com.muselee.harkplayer.data.Filters.PANEL_ID to rows))
+    }
+
+    suspend fun category(id: String, categoryId: String, page: Int, extend: Map<String, String> = emptyMap(),
+                         next: Map<String, String> = emptyMap()): VodPage =
+        PluginVideo.page(call(id, "category", PluginVideo.categoryArgs(categoryId, page, extend, next)), id, page)
 
     suspend fun search(id: String, keyword: String, page: Int): VodPage =
         PluginVideo.page(call(id, "search", mapOf("keyword" to JsonPrimitive(keyword), "page" to JsonPrimitive(page))), id, page)
@@ -162,5 +189,5 @@ object Plugins {
         return PluginVideo.streams(o).ifEmpty { throw PluginException("E_PARSE", "插件没有返回可播放的地址") }
     }
 
-    private val SUPPORTED = setOf("home", "category", "search", "detail", "play", "authQrStart", "authQrPoll", "accountProfile", "accountLogout")
+    private val SUPPORTED = setOf("filterPanel", "home", "category", "search", "detail", "play", "authQrStart", "authQrPoll", "accountProfile", "accountLogout")
 }

@@ -4,6 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.muselee.harkplayer.data.Category
+import com.muselee.harkplayer.data.Filter
+import com.muselee.harkplayer.data.Filters
+import com.muselee.harkplayer.data.MultiSearch
+import com.muselee.harkplayer.data.SiteResult
+import com.muselee.harkplayer.data.SourceCatalog
+import com.muselee.harkplayer.data.SourceGroup
+import com.muselee.harkplayer.data.UpdateResult
+import com.muselee.harkplayer.data.WatchEntry
+import com.muselee.harkplayer.data.WatchStore
 import com.muselee.harkplayer.data.ChannelGroup
 import com.muselee.harkplayer.data.LiveSource
 import com.muselee.harkplayer.data.Repository
@@ -11,7 +20,9 @@ import com.muselee.harkplayer.data.Settings
 import com.muselee.harkplayer.data.Site
 import com.muselee.harkplayer.data.SubscriptionConfig
 import com.muselee.harkplayer.data.Vod
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +41,25 @@ data class UiState(
     val page: Int = 1,
     val pageCount: Int = 1,
     val loadingVideos: Boolean = false,
-    val searchKeyword: String? = null,
+    /** Why the current list could not load (shown as a card with 重试). */
+    val loadError: String? = null,
+    /** 筛选: category id → rows; [picked]: key → chosen value; [next]: a plugin's paging extras for the next page. */
+    val filters: Map<String, List<Filter>> = emptyMap(),
+    val picked: Map<String, String> = emptyMap(),
+    val next: Map<String, String> = emptyMap(),
+    /** Site keys, newest first. */
+    val starred: List<String> = emptyList(),
+    val recent: List<String> = emptyList(),
+    /** 插件 page: switched off / deleted sources; [failedSites]: sources that failed to load this session. */
+    val disabled: Set<String> = emptySet(),
+    val removed: Set<String> = emptySet(),
+    val failedSites: Set<String> = emptySet(),
+    val groups: Map<String, SourceGroup> = emptyMap(),
+    /** The 搜索 page; null when it is closed. */
+    val search: SearchUi? = null,
+    val searchHistory: List<String> = emptyList(),
+    val update: UpdateUi = UpdateUi(),
+    val lastUpdate: String = "",
     /** Detail pages opened, newest last (plugin list-mode details nest). */
     val vodStack: List<Vod> = emptyList(),
     val loadingDetail: Boolean = false,
@@ -40,7 +69,26 @@ data class UiState(
     val message: String? = null,
 ) {
     val selectedVod: Vod? get() = vodStack.lastOrNull()
+
+    /** Sources shown in the tabs / ☰ panel and asked by search: not switched off or deleted. */
+    val visibleSites: List<Site> get() = config?.sites.orEmpty().filter { it.key !in disabled && it.key !in removed }
 }
+
+/** [asked]: site keys searched so far; [done] of [total] answered. [sameTitleOnly]: 换源 keeps only the same title. */
+data class SearchUi(
+    val keyword: String,
+    val results: List<SiteResult> = emptyList(),
+    val asked: Set<String> = emptySet(),
+    val total: Int = 0,
+    val done: Int = 0,
+    val sameTitleOnly: Boolean = false,
+) {
+    val running: Boolean get() = done < total
+    val found: Int get() = results.sumOf { it.videos.size }
+}
+
+/** 一键更新插件 progress / last result. */
+data class UpdateUi(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val result: UpdateResult? = null)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
@@ -48,6 +96,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var videoJob: Job? = null
+    private val searchJobs = mutableListOf<Job>()
+    /** 观看历史 and 我的收藏. */
+    val watch: WatchStore = WatchStore.get(app)
+    // shortcut: 6 at once matches the spider instance cap (Spiders keeps ≤ 6 alive); raise if searches feel slow.
+    private val multiSearch = MultiSearch(concurrency = 6, timeoutMs = 15_000)
 
     init {
         viewModelScope.launch {
@@ -55,6 +108,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(subscriptionUrl = url) }
             if (url.isNotBlank()) loadSubscription(url, save = false)
         }
+        viewModelScope.launch { settings.starredSites.collect { v -> _state.update { it.copy(starred = v) } } }
+        viewModelScope.launch { settings.recentSites.collect { v -> _state.update { it.copy(recent = v) } } }
+        viewModelScope.launch { settings.disabledSites.collect { v -> _state.update { it.copy(disabled = v.toSet()) } } }
+        viewModelScope.launch { settings.removedSites.collect { v -> _state.update { it.copy(removed = v.toSet()) } } }
+        viewModelScope.launch { settings.searchHistory.collect { v -> _state.update { it.copy(searchHistory = v) } } }
+        viewModelScope.launch { settings.lastUpdate.collect { v -> _state.update { it.copy(lastUpdate = v) } } }
     }
 
     fun loadSubscription(url: String, save: Boolean = true) {
@@ -64,9 +123,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val picks = settings.subChoices()
             runCatching { repo.loadSubscriptions(url) { picks[it] } }
                 .onSuccess { (config, failed) ->
+                    val groups = withContext(Dispatchers.IO) {
+                        config.sites.associate { s ->
+                            s.key to SourceCatalog.groupOf(s, if (s.type == Site.PLUGIN) com.muselee.harkplayer.plugin.Plugins.manifest(s.api)?.type else null)
+                        }
+                    }
+                    _state.update { it.copy(groups = groups) }
                     val savedKey = settings.siteKeyFlow.first()
                     val supported = config.sites.filter { it.supported }
-                    val site = supported.firstOrNull { it.key == savedKey } ?: supported.firstOrNull()
+                    val hidden = settings.disabledSites.first().toSet() + settings.removedSites.first()
+                    val usable = supported.filterNot { it.key in hidden }
+                    val site = usable.firstOrNull { it.key == savedKey } ?: usable.firstOrNull()
                     _state.update {
                         it.copy(
                             config = config, loadingConfig = false,
@@ -85,17 +152,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun selectSite(site: Site) {
         _state.update {
             it.copy(site = site, categories = emptyList(), categoryId = null, videos = emptyList(),
-                page = 1, pageCount = 1, searchKeyword = null, vodStack = emptyList())
+                page = 1, pageCount = 1, vodStack = emptyList(), loadError = null, filters = emptyMap(), picked = emptyMap(), next = emptyMap())
         }
-        viewModelScope.launch { settings.setSiteKey(site.key) }
+        viewModelScope.launch {
+            settings.setSiteKey(site.key)
+            settings.setRecentSites(SourceCatalog.pushRecent(_state.value.recent, site.key))
+        }
         videoJob?.cancel()
         videoJob = viewModelScope.launch {
             _state.update { it.copy(loadingVideos = true) }
             val home = runCatching { repo.categories(site) }
-            home.onSuccess { page -> _state.update { it.copy(categories = page.categories) } }
+            home.onSuccess { page -> _state.update { it.copy(categories = page.categories, filters = page.filters, failedSites = it.failedSites - site.key) } }
             if (site.type == Site.PLUGIN || site.isSpider) {
                 // A plugin's / spider's home already gave page 1; with no items there, open its first category.
-                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, message = "片源加载失败：${e.message}") } }
+                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, loadError = e.message ?: "未知错误", failedSites = it.failedSites + site.key) } }
                 val page = home.getOrNull() ?: return@launch
                 if (page.videos.isEmpty() && page.categories.isNotEmpty()) {
                     _state.update { it.copy(categoryId = page.categories.first().id) }
@@ -108,46 +178,129 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectCategory(id: String?) {
-        _state.update { it.copy(categoryId = id, searchKeyword = null, videos = emptyList(), page = 1) }
+        _state.update { it.copy(categoryId = id, videos = emptyList(), page = 1, picked = emptyMap(), next = emptyMap(), loadError = null) }
         videoJob?.cancel()
         videoJob = viewModelScope.launch { loadPage(1) }
     }
 
+    /** 筛选 pick: reloads the category from page 1 with the new choice. */
+    fun pickFilter(key: String, value: String) {
+        _state.update { it.copy(picked = it.picked + (key to value), videos = emptyList(), page = 1, next = emptyMap(), loadError = null) }
+        videoJob?.cancel()
+        videoJob = viewModelScope.launch { loadPage(1) }
+    }
+
+    /** 重试 / pull to refresh: the current source's current list again. */
+    fun refresh() {
+        val s = _state.value
+        val site = s.site ?: return
+        if (s.categoryId == null) selectSite(site) else { videoJob?.cancel(); _state.update { it.copy(loadError = null, next = emptyMap()) }; videoJob = viewModelScope.launch { loadPage(1) } }
+    }
+
     fun loadMore() {
         val s = _state.value
-        if (s.loadingVideos || s.page >= s.pageCount || s.searchKeyword != null) return
+        if (s.loadingVideos || s.page >= s.pageCount || s.loadError != null) return
         videoJob = viewModelScope.launch { loadPage(s.page + 1) }
     }
 
     private suspend fun loadPage(page: Int) {
         val site = _state.value.site ?: return
         _state.update { it.copy(loadingVideos = true) }
-        runCatching { repo.list(site, _state.value.categoryId, page) }
+        val st = _state.value
+        runCatching { repo.list(site, st.categoryId, page, Filters.extend(st.picked), if (page > 1) st.next else emptyMap()) }
             .onSuccess { result ->
                 _state.update {
                     it.copy(videos = if (page == 1) result.videos else it.videos + result.videos,
-                        page = page, pageCount = result.pageCount, loadingVideos = false)
+                        page = page, pageCount = result.pageCount, loadingVideos = false, next = result.next,
+                        filters = if (result.filters.isEmpty()) it.filters else it.filters + result.filters)
                 }
             }
-            .onFailure { e -> _state.update { it.copy(loadingVideos = false, message = "片源加载失败：${e.message}") } }
+            .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { if (page == 1) it.copy(loadingVideos = false, loadError = e.message ?: "未知错误", failedSites = if (it.categoryId == null) it.failedSites + site.key else it.failedSites) else it.copy(loadingVideos = false, message = "加载更多失败：${e.message}") }
+            }
     }
 
-    fun search(keyword: String) {
-        val site = _state.value.site ?: return
-        if (keyword.isBlank()) { selectCategory(_state.value.categoryId); return }
-        videoJob?.cancel()
-        videoJob = viewModelScope.launch {
-            _state.update { it.copy(loadingVideos = true, searchKeyword = keyword, videos = emptyList()) }
-            runCatching { repo.search(site, keyword) }
-                .onSuccess { r -> _state.update { it.copy(videos = r.videos, loadingVideos = false) } }
-                .onFailure { e -> _state.update { it.copy(loadingVideos = false, message = "搜索失败：${e.message}") } }
+    // ---- 搜索 ----
+
+    /**
+     * Opens the 搜索 page on [keyword]: first asks 常用 + 最近 + current source (≤ 20); [searchAll] asks the rest.
+     * [sameTitleOnly]: 换源 from a detail page keeps only results with the same title.
+     */
+    fun search(keyword: String, sameTitleOnly: Boolean = false) {
+        val k = keyword.trim()
+        if (k.isEmpty()) return
+        val st = _state.value
+        val sites = st.visibleSites
+        val first = SourceCatalog.searchFirst(sites, st.starred, st.recent, st.site?.key)
+            .ifEmpty { SourceCatalog.searchable(sites).take(SourceCatalog.SEARCH_CAP) }
+        cancelSearch()
+        viewModelScope.launch { settings.addSearch(k) }
+        _state.update { it.copy(search = SearchUi(k, asked = first.map { s -> s.key }.toSet(), total = first.size, sameTitleOnly = sameTitleOnly)) }
+        runSearch(first, k)
+    }
+
+    /** 搜索全部片源: every searchable source not asked yet. */
+    fun searchAll() {
+        val s = _state.value.search ?: return
+        val rest = SourceCatalog.searchRest(_state.value.visibleSites, s.asked)
+        if (rest.isEmpty()) return
+        _state.update { st -> st.copy(search = st.search?.let { cur -> cur.copy(asked = cur.asked + rest.map { it.key }, total = cur.total + rest.size) }) }
+        runSearch(rest, s.keyword)
+    }
+
+    /** Opens an empty 搜索 page (history chips). */
+    fun openSearch() { cancelSearch(); _state.update { it.copy(search = SearchUi("")) } }
+
+    fun closeSearch() { cancelSearch(); _state.update { it.copy(search = null) } }
+
+    fun clearSearchHistory() { viewModelScope.launch { settings.clearSearches() } }
+
+    private fun cancelSearch() { searchJobs.forEach { it.cancel() }; searchJobs.clear() }
+
+    private fun runSearch(sites: List<Site>, keyword: String) {
+        if (sites.isEmpty()) return
+        searchJobs += viewModelScope.launch {
+            multiSearch.run(sites, keyword) { s, k -> repo.search(s, k) }.collect { r ->
+                val tagged = r.copy(videos = r.videos.map { it.copy(siteKey = r.site.key) })
+                _state.update { st ->
+                    val cur = st.search?.takeIf { it.keyword == keyword } ?: return@update st
+                    val kept = if (cur.sameTitleOnly) tagged.copy(videos = tagged.videos.filter { MultiSearch.sameTitle(keyword, it.name) }) else tagged
+                    st.copy(search = cur.copy(results = cur.results + kept, done = cur.done + 1))
+                }
+            }
         }
     }
 
-    fun openVod(vod: Vod) {
+    // ---- 片源 ----
+
+    /** 插件 page switch; [on] false hides it from tabs, panel and search. */
+    fun setEnabled(keys: Collection<String>, on: Boolean) {
+        viewModelScope.launch {
+            val now = _state.value.disabled
+            settings.setDisabledSites((if (on) now - keys.toSet() else now + keys).toList())
+        }
+    }
+
+    /** 插件 page 删除 (hidden everywhere until restored); [restoreRemoved] brings them all back. */
+    fun removeSite(site: Site) { viewModelScope.launch { settings.setRemovedSites((_state.value.removed + site.key).toList()) } }
+    fun restoreRemoved() { viewModelScope.launch { settings.setRemovedSites(emptyList()) } }
+
+    /** + on the 插件 page: adds one subscription / plugin url and reloads. */
+    fun addSubscription(url: String) = saveSubscriptions(Settings.urls(_state.value.subscriptionUrl) + url.trim())
+
+    fun toggleStar(site: Site) { viewModelScope.launch { settings.setStarredSites(SourceCatalog.toggleStar(_state.value.starred, site.key)) } }
+
+    /** The site a detail / play belongs to: the item's own source (search, history), else the current one. */
+    private fun siteOf(vod: Vod): Site? =
+        _state.value.config?.sites?.firstOrNull { it.key == vod.siteKey } ?: _state.value.site
+
+    fun openVod(item: Vod) {
+        val st = _state.value
+        val vod = if (item.siteKey.isNotEmpty()) item else item.copy(siteKey = st.selectedVod?.siteKey ?: st.site?.key.orEmpty())
         _state.update { it.copy(vodStack = it.vodStack + vod) }
         if (vod.sources.isNotEmpty()) return
-        val site = _state.value.site ?: return
+        val site = siteOf(vod) ?: return
         viewModelScope.launch {
             _state.update { it.copy(loadingDetail = true) }
             runCatching { repo.detail(site, vod.id) }
@@ -160,7 +313,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMoreChildren() {
         val s = _state.value
         val vod = s.selectedVod ?: return
-        val site = s.site ?: return
+        val site = siteOf(vod) ?: return
         val next = vod.nextPage ?: return
         if (s.loadingDetail) return
         viewModelScope.launch {
@@ -183,7 +336,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A plugin detail may omit title/cover; keep what the list item showed. */
     private fun Vod.withListHints(item: Vod) = copy(name = name.ifBlank { item.name }, pic = pic.ifBlank { item.pic },
-        picHeaders = picHeaders.ifEmpty { item.picHeaders }, remarks = remarks.ifBlank { item.remarks })
+        picHeaders = picHeaders.ifEmpty { item.picHeaders }, remarks = remarks.ifBlank { item.remarks }, siteKey = item.siteKey)
+
+    /** 收藏 / 取消收藏; returns true when it is now a favourite. */
+    fun toggleFavorite(vod: Vod): Boolean {
+        val site = siteOf(vod) ?: return false
+        return watch.toggleFavorite(WatchEntry.of(site, vod))
+    }
+
+    /** 继续观看 / 历史 / 收藏 row: opens its detail when its source is still in the subscription. */
+    fun openEntry(e: WatchEntry) {
+        if (_state.value.config?.sites?.none { it.key == e.siteKey } != false) {
+            _state.update { it.copy(message = "「${e.siteName.ifBlank { e.siteKey }}」已不在订阅里，打不开了") }; return
+        }
+        openVod(e.toVod())
+    }
+
+    /** Writes 观看历史 for the episode being started and hands its saved position to the player. */
+    private fun recordPlay(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int): Long {
+        val site = siteOf(vod) ?: return 0
+        val entry = WatchEntry.of(site, vod).copy(sourceName = source.name, episodeIndex = index,
+            episodeName = source.episodes.getOrNull(index)?.name.orEmpty())
+        watch.opened(entry)
+        val resume = WatchStore.resumeMs(watch.find(entry.key), source.name, index)
+        // The player reports every 5 s while playing (series = the launch / session name = vod.name).
+        com.muselee.harkplayer.player.PlaybackProgress.listener =
+            com.muselee.harkplayer.player.PlaybackProgress.Listener { series, line, episode, i, pos, dur ->
+                if (series == vod.name && (line.isEmpty() || line == source.name)) watch.progress(entry.key, pos, dur, i, episode)
+            }
+        pendingResumeMs = resume
+        return resume
+    }
+
+    /** Resume position for the plugin / spider stream being resolved (read once). */
+    private var pendingResumeMs = 0L
+    private fun takeResume(): Long = pendingResumeMs.also { pendingResumeMs = 0 }
 
     /** Asks the plugin for the episode's stream, then plays it. */
     fun playPlugin(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
@@ -194,7 +381,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
                 val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
                 else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
-                com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
+                com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId), startMs = takeResume())
             }.onFailure { e -> com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } }
         }
     }
@@ -209,7 +396,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays an episode: plugin play(), spider playerContent (+ 解析 / sniff), or the url itself. */
     fun playEpisode(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
-        val site = _state.value.site
+        val site = siteOf(vod)
+        val resumeMs = recordPlay(vod, source, index)
         // Lets the player show 线路 / 选集 and open other episodes through this same path.
         com.muselee.harkplayer.player.PlaybackSession.begin(vod.name,
             vod.sources.map { com.muselee.harkplayer.player.PlaybackSession.Line(it.name, it.episodes.map { e -> e.name }) },
@@ -217,7 +405,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when {
             vod.pluginId != null -> playPlugin(context, vod, source, index)
             site != null && site.isSpider -> playSpider(context, site, vod, source, index)
-            else -> com.muselee.harkplayer.player.PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index)
+            else -> com.muselee.harkplayer.player.PlayerLauncher.playlist(context, vod.name, source.episodes.map { it.name }, source.episodes.map { it.url }, index, startMs = resumeMs)
         }
     }
 
@@ -231,10 +419,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     is com.muselee.harkplayer.spider.PlayTarget.Direct ->
                         if (t.url.startsWith("http://127.0.0.1")) {
                             // The spider's local proxy: content type unknown from the url, so mpv probes it.
-                            com.muselee.harkplayer.player.PlayerLauncher.playlist(context, title, listOf(title), listOf(t.url), 0, mpv = true, headers = t.headers)
+                            com.muselee.harkplayer.player.PlayerLauncher.playlist(context, title, listOf(title), listOf(t.url), 0, mpv = true, headers = t.headers, startMs = takeResume())
                         } else com.muselee.harkplayer.player.PluginPlayback.play(context, title,
                             com.muselee.harkplayer.plugin.PluginStream(title, t.url, com.muselee.harkplayer.plugin.PluginVideo.format("", t.url), t.headers, null, emptyList()),
-                            null, trusted = true)
+                            null, trusted = true, startMs = takeResume())
                     is com.muselee.harkplayer.spider.PlayTarget.Parsed -> error("unreachable")
                 }
             }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } } }
@@ -253,4 +441,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }
+
+    fun showMessage(text: String) = _state.update { it.copy(message = text) }
+
+    // ---- 设置 ----
+
+    /** 我的订阅 page: saves the list and reloads. An empty list just clears it. */
+    fun saveSubscriptions(urls: List<String>) {
+        val text = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+        if (text.isEmpty()) {
+            viewModelScope.launch { settings.setSubscriptionUrl("") }
+            _state.update { it.copy(subscriptionUrl = "", config = null, site = null, videos = emptyList(), categories = emptyList()) }
+        } else loadSubscription(text)
+    }
+
+    /** 一键更新插件: re-downloads every subscription, plugin and spider file, then reloads the sources. */
+    fun updatePlugins(only: Site? = null) {
+        val st = _state.value
+        if (st.update.running) return
+        if (st.subscriptionUrl.isBlank()) { showMessage("还没有订阅，先在「我的订阅」里添加"); return }
+        viewModelScope.launch {
+            _state.update { it.copy(update = UpdateUi(running = true)) }
+            runCatching {
+                repo.updatePlugins(st.subscriptionUrl, st.config?.sites.orEmpty(), only) { d, t ->
+                    _state.update { it.copy(update = it.update.copy(done = d, total = t)) }
+                }
+            }.onSuccess { r ->
+                val time = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date())
+                if (only == null) settings.setLastUpdate("$time · ${r.summary}")
+                _state.update { it.copy(update = UpdateUi(result = r), message = r.summary) }
+                loadSubscription(st.subscriptionUrl, save = false)
+            }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { it.copy(update = UpdateUi(), message = "更新失败：${e.message}") }
+            }
+        }
+    }
 }

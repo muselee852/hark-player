@@ -4,33 +4,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** "暗色影院" palette: near-black background, dark cards, warm red-amber accent. */
+/** Accent orange #FF6A00. The dark values are also what the player screens draw with (they always stay dark). */
 object Cinema {
+    val Accent = Color(0xFFFF6A00)
     val Background = Color(0xFF0E0F12)
     val Card = Color(0xFF1A1C21)
     val CardHigh = Color(0xFF23262D)
-    val AccentStart = Color(0xFFE2553A)
-    val AccentEnd = Color(0xFFF08A4B)
+    val AccentStart = Accent
+    val AccentEnd = Color(0xFFFF8A33)
     val Text = Color(0xFFF2F2F4)
     val TextMuted = Color(0xFF9A9CA5)
     val AccentBrush = Brush.horizontalGradient(listOf(AccentStart, AccentEnd))
 }
 
 private val Dark = darkColorScheme(
-    primary = Cinema.AccentEnd,
-    onPrimary = Color(0xFF1E0C04),
-    primaryContainer = Cinema.AccentStart,
-    onPrimaryContainer = Color.White,
-    secondary = Cinema.AccentStart,
+    primary = Cinema.Accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF4A2408),
+    onPrimaryContainer = Color(0xFFFFDBC8),
+    secondary = Cinema.AccentEnd,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFF3A2620),
     onSecondaryContainer = Color(0xFFFFDBCF),
-    tertiary = Color(0xFFF2B36B),
     background = Cinema.Background,
     onBackground = Cinema.Text,
     surface = Cinema.Background,
@@ -45,22 +46,46 @@ private val Dark = darkColorScheme(
     outline = Color(0xFF3A3D45),
     outlineVariant = Color(0xFF2A2C33),
     error = Color(0xFFFF6B6B),
-    // Snackbars use the inverse colours; Material's dark defaults are light grey.
     inverseSurface = Cinema.CardHigh,
     inverseOnSurface = Cinema.Text,
-    inversePrimary = Cinema.AccentEnd,
+    inversePrimary = Cinema.Accent,
 )
 
-private val CinemaShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+private val Light = lightColorScheme(
+    primary = Cinema.Accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE6D5),
+    onPrimaryContainer = Color(0xFF5A2600),
+    secondary = Cinema.AccentEnd,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFEDE2),
+    onSecondaryContainer = Color(0xFF5A2600),
+    background = Color.White,
+    onBackground = Color(0xFF1A1A1A),
+    surface = Color.White,
+    onSurface = Color(0xFF1A1A1A),
+    surfaceVariant = Color(0xFFF4F5F7),
+    onSurfaceVariant = Color(0xFF8A8D94),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F8FA),
+    surfaceContainer = Color(0xFFF4F5F7),
+    surfaceContainerHigh = Color(0xFFEDEEF1),
+    surfaceContainerHighest = Color(0xFFE5E7EB),
+    outline = Color(0xFFD0D3D9),
+    outlineVariant = Color(0xFFE8EAEE),
+    error = Color(0xFFD93025),
 )
 
-/** Always dark; [dark] kept so existing callers compile. */
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
+)
+
+/** [dark] defaults to true so the player screens stay dark; the main screens pass the user's / system choice. */
 @Composable
-fun AppTheme(@Suppress("UNUSED_PARAMETER") dark: Boolean = true, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Dark, shapes = CinemaShapes, content = content)
+fun AppTheme(dark: Boolean = true, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = AppShapes, content = content)
 }

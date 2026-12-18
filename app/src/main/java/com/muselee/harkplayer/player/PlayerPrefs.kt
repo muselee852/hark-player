@@ -28,8 +28,8 @@ class PlayerPrefs(context: Context) {
 }
 
 /**
- * Hook for watch history / resume. Nothing sets it yet.
- * TODO(history): when a history screen exists, set [listener] (e.g. in HarkApp) and store progress per series + episode.
+ * Hook for 观看历史: [listener] is set by MainViewModel when an episode starts and saves the position to WatchStore.
+ * Resume goes the other way through PlayerLauncher's startMs.
  */
 object PlaybackProgress {
     fun interface Listener {

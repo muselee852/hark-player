@@ -17,7 +17,8 @@ class Repository(private val fetch: suspend (String) -> String = Http::get) {
         val failed = mutableListOf<String>()
         var first: Exception? = null
         text.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct().forEach { url ->
-            try { configs += loadChosen(url, choice, 0) } catch (e: Exception) {
+            val host = url.substringAfter("://").substringBefore('/')
+            try { configs += loadChosen(url, choice, 0).let { c -> c.copy(sites = c.sites.map { it.copy(from = it.from.ifEmpty { host }) }) } } catch (e: Exception) {
                 if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 AppLog.w("Sub", "订阅加载失败 ${url.take(80)}：${e.message}")
                 failed += url; if (first == null) first = e
@@ -53,19 +54,52 @@ class Repository(private val fetch: suspend (String) -> String = Http::get) {
         }
     }
 
+    /**
+     * 一键更新插件: re-fetches every subscription url of [text], then re-downloads each plugin they list and every
+     * spider jar / js of [sites]. Every item replaces its cached copy only on success. [progress]: (done, total);
+     * total grows once the subscriptions are read. The caller reloads the subscription afterwards.
+     */
+    suspend fun updatePlugins(text: String, sites: List<Site>, only: Site? = null, progress: (Int, Int) -> Unit): UpdateResult {
+        val urls = text.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct()
+        val tasks = mutableListOf<UpdateTask>()
+        val failedSubs = mutableListOf<String>()
+        urls.forEachIndexed { i, url ->
+            progress(i, urls.size)
+            runCatching { fetch(url) }
+                .onSuccess { raw -> tasks += Plugins.updateTasks(url, raw, fetch) }
+                .onFailure { e ->
+                    if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+                    AppLog.w("Update", "订阅更新失败 ${url.take(80)}：${e.message}"); failedSubs += "订阅 " + url.substringAfter("://").take(40)
+                }
+        }
+        tasks += Spiders.updateTasks(sites)
+        // 更新此插件: only the task for that one site (its subscriptions were still re-read to find it).
+        if (only != null) tasks.retainAll { it.key == only.key || (only.isJarSpider && it.key == "jar:${only.jar}") }
+        val total = urls.size + tasks.size
+        progress(urls.size, total)
+        val r = PluginUpdate.runAll(tasks) { progress(urls.size + it, total) }
+        Spiders.reset()
+        if (only != null) return if (tasks.isEmpty()) UpdateResult(0, listOf(only.name)) else r
+        return UpdateResult(r.ok + urls.size - failedSubs.size, failedSubs + r.failed)
+    }
+
     suspend fun categories(site: Site): VodPage = when {
-        site.type == Site.PLUGIN -> Plugins.home(site.api)
+        site.type == Site.PLUGIN -> Plugins.homeWithFilters(site.api)
         site.isSpider -> Spiders.home(site)
         else -> MacCmsParser.parse(fetch(MacCmsApi.classUrl(site.api)), xml = site.type == 0)
     }
 
-    /** For plugins, [typeId] null is the plugin's home page (one page). */
-    suspend fun list(site: Site, typeId: String?, page: Int): VodPage = when {
-        site.isSpider -> if (typeId != null) Spiders.category(site, typeId, page)
+    /**
+     * For plugins, [typeId] null is the plugin's home page (one page).
+     * [extend]: picked 筛选 values (spiders and plugins only; MacCMS apis have none). [next]: a plugin's paging extras.
+     */
+    suspend fun list(site: Site, typeId: String?, page: Int, extend: Map<String, String> = emptyMap(),
+                     next: Map<String, String> = emptyMap()): VodPage = when {
+        site.isSpider -> if (typeId != null) Spiders.category(site, typeId, page, extend)
             else if (page == 1) Spiders.home(site) else VodPage(emptyList(), emptyList(), 1)
         site.type != Site.PLUGIN -> MacCmsParser.parse(fetch(MacCmsApi.listUrl(site.api, typeId, page)), xml = site.type == 0)
         typeId == null -> if (page == 1) Plugins.home(site.api) else VodPage(emptyList(), emptyList(), 1)
-        else -> Plugins.category(site.api, typeId, page)
+        else -> Plugins.category(site.api, typeId, page, extend, next)
     }
 
     suspend fun search(site: Site, keyword: String): VodPage =

@@ -54,9 +54,17 @@ fun PluginSettings(sites: List<Site>) {
     plugins.forEach { m ->
         Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
             Text("${m.name}  v${m.version}（${m.type}）", style = MaterialTheme.typography.bodyMedium)
-            m.settings.forEach { SettingField(m, it) }
-            if (m.login) PluginLogin(m)
+            PluginOptions(m)
         }
+    }
+}
+
+/** One plugin's declared settings and its login (插件 page → ··· → 设置与登录). */
+@Composable
+fun PluginOptions(m: PluginManifest) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        m.settings.forEach { SettingField(m, it) }
+        if (m.login) PluginLogin(m)
     }
 }
 

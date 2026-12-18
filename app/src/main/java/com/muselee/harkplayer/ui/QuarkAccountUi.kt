@@ -68,7 +68,6 @@ fun QuarkAccountUi() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("夸克网盘账号", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         if (loggedIn) {
             Text("已登录：${QuarkAccount.nickname.ifBlank { "夸克用户" }}", style = MaterialTheme.typography.bodyMedium)
             Text("分享视频会临时转存到网盘隐藏目录 .hark_temp 取原画地址，播放/下载结束后自动删除并清出回收站。",
@@ -93,7 +92,9 @@ fun QuarkAccountUi() {
         }
         msg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-        SpeedSettings()
+        var advanced by remember { mutableStateOf(false) }
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "高级 ▴" else "高级 ▾", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (advanced) SpeedSettings()
     }
 
     if (web) {

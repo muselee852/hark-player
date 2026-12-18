@@ -57,7 +57,6 @@ fun PikPakAccount() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("PikPak 账号（所有入口共用）", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
         if (loggedIn) {
             Text("已登录：${PikPak.username}", style = MaterialTheme.typography.bodyMedium)
             Text("分享视频会临时秒存到网盘取完整地址，播放/下载结束后自动彻底删除；“引用保存”只在本机记一条记录。",

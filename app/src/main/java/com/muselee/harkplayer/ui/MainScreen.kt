@@ -1,25 +1,18 @@
 package com.muselee.harkplayer.ui
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import com.muselee.harkplayer.ui.theme.Cinema
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -28,65 +21,89 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muselee.harkplayer.ui.theme.Cinema
 
 private data class Tab(val label: String, val icon: ImageVector)
 
-private val tabs = listOf(
-    Tab("影视", Icons.Default.Movie),
-    Tab("直播", Icons.Default.LiveTv),
-    Tab("本地", Icons.Default.FolderOpen),
-    Tab("下载", Icons.Default.Download),
-    Tab("设置", Icons.Default.Settings),
-)
+private val tabs = listOf(Tab("首页", Icons.Default.Home), Tab("直播", Icons.Default.LiveTv), Tab("我的", Icons.Default.Person))
 
+/**
+ * 首页 / 直播 / 我的. Full-screen pages sit above the tabs, newest first: 详情, then 搜索, then pages opened from
+ * 我的 / 设置 (a small stack, so back returns where you came from).
+ */
 @Composable
 fun MainScreen(vm: MainViewModel = viewModel(), startTab: String? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(if (startTab == "download") 3 else if (state.subscriptionUrl.isBlank()) 4 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (startTab == "download") 2 else 0) }
+    // shortcut: the page stack is not kept across process death / rotation; fine for a few levels.
+    val pages = remember { mutableStateListOf<String>().apply { if (startTab == "download") add(Pages.DOWNLOADS) } }
     val snackbar = remember { SnackbarHostState() }
+    val open: (String) -> Unit = { pages.add(it) }
+    val back: () -> Unit = { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
 
     LaunchedEffect(state.message) {
         state.message?.let { com.muselee.harkplayer.log.AppLog.i("UI", it); snackbar.showSnackbar(it); vm.clearMessage() }
     }
 
+    val vod = state.selectedVod
+    val search = state.search
+    val page = pages.lastOrNull()
+    val overlay = vod != null || search != null || page != null
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            // Dark rounded bar floating above the system navigation bar; accent marks the open tab.
-            Box(Modifier.fillMaxWidth().background(Cinema.Background).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                NavigationBar(
-                    containerColor = Cinema.Card, tonalElevation = 0.dp, windowInsets = WindowInsets(0),
-                    modifier = Modifier.clip(RoundedCornerShape(24.dp)),
-                ) {
-                    tabs.forEachIndexed { i, t ->
-                        NavigationBarItem(
-                            selected = tab == i, onClick = { tab = i },
-                            icon = { Icon(t.icon, contentDescription = null) }, label = { Text(t.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Cinema.AccentEnd, selectedTextColor = Cinema.AccentEnd,
-                                indicatorColor = Cinema.AccentEnd.copy(alpha = 0.14f),
-                                unselectedIconColor = Cinema.TextMuted, unselectedTextColor = Cinema.TextMuted,
-                            ),
-                        )
-                    }
+            if (!overlay) NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
+                tabs.forEachIndexed { i, t ->
+                    NavigationBarItem(
+                        selected = tab == i, onClick = { tab = i },
+                        icon = { Icon(t.icon, contentDescription = null) }, label = { Text(t.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Cinema.Accent, selectedTextColor = Cinema.Accent,
+                            indicatorColor = MaterialTheme.colorScheme.background,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
                 }
             }
         },
     ) { padding ->
         val m = Modifier.padding(padding)
-        when (tab) {
-            0 -> VodScreen(state, vm, m, onGoSettings = { tab = 4 })
-            1 -> LiveScreen(state, vm, m)
-            2 -> LocalScreen(m)
-            3 -> DownloadsScreen(m)
-            else -> SettingsScreen(state, vm, m)
+        Box(m.fillMaxSize()) {
+            when {
+                vod != null -> { BackHandler { vm.closeVod() }; DetailScreen(vod, state.loadingDetail, vm, Modifier) }
+                search != null -> { BackHandler { vm.closeSearch() }; SearchScreen(state, search, vm, Modifier) }
+                page != null -> { BackHandler(onBack = back); Page(page, state, vm, open, back) }
+                tab == 0 -> HomeScreen(state, vm, Modifier) { tab = 2; open(Pages.SETTINGS); open(Pages.SUBSCRIPTIONS) }
+                tab == 1 -> LiveScreen(state, vm, Modifier)
+                else -> MineScreen(vm, Modifier, open)
+            }
         }
+    }
+}
+
+@Composable
+private fun Page(page: String, state: UiState, vm: MainViewModel, open: (String) -> Unit, back: () -> Unit) {
+    when (page) {
+        Pages.HISTORY -> HistoryPage(vm, back)
+        Pages.FAVORITES -> FavoritesPage(vm, back)
+        Pages.DOWNLOADS -> WrappedPage("我的下载", back) { DownloadsScreen(it) }
+        Pages.LOCAL -> WrappedPage("本地视频", back) { LocalScreen(it) }
+        Pages.SETTINGS -> SettingsScreen(state, vm, open, back)
+        Pages.SUBSCRIPTIONS -> SubscriptionsPage(state, vm, back)
+        Pages.PLUGINS -> PluginsPage(state, vm, back)
+        Pages.QUARK -> AccountPage("夸克网盘", back) { QuarkAccountUi() }
+        Pages.PIKPAK -> AccountPage("PikPak", back) { PikPakAccount() }
+        Pages.ABOUT -> AboutPage(back)
+        else -> Unit
     }
 }

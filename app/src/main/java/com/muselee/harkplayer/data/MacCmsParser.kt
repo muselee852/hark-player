@@ -47,10 +47,15 @@ object MacCmsParser {
                 remarks = o.str("vod_remarks") ?: "",
                 content = o.str("vod_content") ?: "",
                 sources = parsePlay(o.str("vod_play_from") ?: "", o.str("vod_play_url") ?: ""),
+                year = o.str("vod_year") ?: "",
+                area = o.str("vod_area") ?: "",
+                director = o.str("vod_director") ?: "",
+                actor = o.str("vod_actor") ?: "",
+                typeName = o.str("type_name") ?: "",
             )
         }
         val pageCount = root.str("pagecount")?.toIntOrNull() ?: 1
-        return VodPage(categories, videos, pageCount)
+        return VodPage(categories, videos, pageCount, Filters.parseTvbox(root["filters"]))
     }
 
     fun parseXml(body: String): VodPage {
@@ -76,6 +81,11 @@ object MacCmsParser {
                 remarks = v.child("note"),
                 content = v.child("des"),
                 sources = sources,
+                year = v.child("year"),
+                area = v.child("area"),
+                director = v.child("director"),
+                actor = v.child("actor"),
+                typeName = v.child("type"),
             )
         }
         return VodPage(categories, videos, pageCount)

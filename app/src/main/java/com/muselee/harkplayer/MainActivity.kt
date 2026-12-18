@@ -10,18 +10,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import com.muselee.harkplayer.ui.MainScreen
 import com.muselee.harkplayer.ui.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Always-dark UI: light status/nav bar icons whatever the phone's own theme is.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { AppTheme { MainScreen(startTab = intent.getStringExtra("tab")) } }
+        setContent {
+            // Follows the phone: white by day, dark by night.
+            val dark = isSystemInDarkTheme()
+            DisposableEffect(dark) {
+                val t = android.graphics.Color.TRANSPARENT
+                val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
+            AppTheme(dark = dark) { MainScreen(startTab = intent.getStringExtra("tab")) }
+        }
         requestPermissionsIfNeeded()
     }
 

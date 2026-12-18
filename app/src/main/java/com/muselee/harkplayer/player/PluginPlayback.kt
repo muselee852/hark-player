@@ -22,7 +22,8 @@ import okhttp3.Request
  */
 object PluginPlayback {
     /** [trusted]: a TVBox spider's stream (no idj1 sandbox; LAN addresses such as a home media server are fine). */
-    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false) {
+    /** [startMs]: resume position from 观看历史. */
+    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false, startMs: Long = 0) {
         val url = stream.url.toHttpUrlOrNull() ?: throw PluginException("E_PARSE", "播放地址无效")
         val tag = if (trusted) "Spider" else "Plugin:${manifest?.name.orEmpty()}"
         if (!trusted) withContext(Dispatchers.IO) {
@@ -40,19 +41,19 @@ object PluginPlayback {
         if (stream.format == "hls") {
             // ExoPlayer recognises HLS by the url; without an .m3u8 hint mpv probes the content instead.
             val exo = MediaTypes.guess(stream.url) == androidx.media3.common.MimeTypes.APPLICATION_M3U8
-            PlayerLauncher.playlist(context, name, listOf(name), listOf(stream.url), 0, mpv = !exo, headers = stream.headers)
+            PlayerLauncher.playlist(context, name, listOf(name), listOf(stream.url), 0, mpv = !exo, headers = stream.headers, startMs = startMs)
             return
         }
         val ranged = withContext(Dispatchers.IO) { runCatching { acceptsRange(stream) }.getOrDefault(false) }
         val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
         if (!ranged) {
             AppLog.i(tag, "服务器不支持分段请求，直接播放")
-            PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(stream.url), 0, mpv = mpv, headers = stream.headers)
+            PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(stream.url), 0, mpv = mpv, headers = stream.headers, startMs = startMs)
             return
         }
         val local = ParallelProxy.get(Http.client).register(stream.url, stream.headers, HttpSource(stream.url, stream.headers), name,
             QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30)
-        PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(local), 0, mpv = mpv)
+        PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(local), 0, mpv = mpv, startMs = startMs)
     }
 
     private fun acceptsRange(s: PluginStream): Boolean {

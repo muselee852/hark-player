@@ -50,13 +50,14 @@ object Spiders {
     // ---- video calls ----
 
     suspend fun home(site: Site): VodPage = call(site, "home") { s ->
-        val home = SpiderResult.page(s.home(false), 1)
+        // filter = true: the spider also returns each category's 筛选 rows.
+        val home = SpiderResult.page(s.home(true), 1)
         if (home.videos.isNotEmpty()) home
         else home.copy(videos = runCatching { SpiderResult.page(s.homeVod(), 1).videos }.getOrElse { emptyList() })
     }.copy(pageCount = 1)
 
-    suspend fun category(site: Site, tid: String, page: Int): VodPage =
-        call(site, "category") { SpiderResult.page(it.category(tid, page.toString(), false, emptyMap()), page) }
+    suspend fun category(site: Site, tid: String, page: Int, extend: Map<String, String> = emptyMap()): VodPage =
+        call(site, "category") { SpiderResult.page(it.category(tid, page.toString(), extend.isNotEmpty(), extend), page) }
 
     suspend fun search(site: Site, key: String): VodPage = call(site, "search") { SpiderResult.page(it.search(key, false, "1"), 1) }
 
@@ -170,6 +171,26 @@ object Spiders {
         val proxy = runCatching { loader.loadClass("com.github.catvod.spider.Proxy").getMethod("proxy", Map::class.java) }.getOrNull()
         AppLog.i(TAG, "spider jar 已加载（${file.length() / 1024}KB）")
         (loader to proxy).also { dex[spec] = it }
+    }
+
+    // ---- 一键更新插件 ----
+
+    /** One task per distinct spider jar and per JS spider file of [sites]. */
+    fun updateTasks(sites: List<Site>): List<com.muselee.harkplayer.data.UpdateTask> =
+        sites.filter { it.isJarSpider }.map { it.jar }.distinct().map { spec ->
+            com.muselee.harkplayer.data.UpdateTask("jar ${JarSpec.parse(spec).url.substringAfterLast('/').take(40)}", "jar:$spec") {
+                withContext(Dispatchers.IO) { JarSpec.refresh(spec, dir("jar"), ::fetchBytes) }
+            }
+        } + sites.filter { it.isJsSpider }.distinctBy { it.api }.map { site ->
+            com.muselee.harkplayer.data.UpdateTask(site.name, site.key) {
+                withContext(Dispatchers.IO) { JsModules(site.api, dir("js"), { fetchText(it, emptyMap()) }) { }.refresh(site.api) }
+            }
+        }
+
+    /** Drops every loaded spider and jar so the next call uses the updated files. */
+    fun reset() {
+        synchronized(live) { live.values.forEach { runCatching { it.destroy() } }; live.clear() }
+        bySiteKey.clear(); dex.clear(); recentJs = null; recentJar = null
     }
 
     // ---- local proxy ----

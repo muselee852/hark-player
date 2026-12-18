@@ -42,6 +42,16 @@ class JsModules(
         return null
     }
 
+    /**
+     * 一键更新插件: re-downloads [name] (the spider file) and overwrites its cached copy only on success.
+     * shortcut: `assets://` helper libraries already cached are not refreshed; they rarely change.
+     */
+    fun refresh(name: String) {
+        val text = fetch(name)
+        if (text.isBlank() || text.trimStart().startsWith("<")) throw SpiderException("下载的不是 JS 文件")
+        com.muselee.harkplayer.data.PluginUpdate.replaceIfOk(File(cacheDir, CatHost.md5(name) + ".js"), { text.toByteArray() })
+    }
+
     companion object {
         const val ASSETS = "assets://"
         val MIRRORS = listOf("https://cdn.jsdelivr.net/gh/hjdhnx/dr_py@main/libs/", "https://raw.githubusercontent.com/hjdhnx/dr_py/main/libs/")

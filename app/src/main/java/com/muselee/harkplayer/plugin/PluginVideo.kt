@@ -26,7 +26,17 @@ object PluginVideo {
             if (id.isEmpty() || name.isEmpty()) null else Category(id, name)
         }
         val more = (o["hasMore"] as? JsonPrimitive)?.contentOrNull == "true"
-        return VodPage(cats, items(o["items"], pluginId), if (more) page + 1 else page)
+        val next = buildMap { o.s("nextOffset").takeIf { it.isNotEmpty() }?.let { put("offset", it) }; o.s("sessionId").takeIf { it.isNotEmpty() }?.let { put("sessionId", it) } }
+        return VodPage(cats, items(o["items"], pluginId), if (more) page + 1 else page, next = next)
+    }
+
+    /** category() argument: `{id, page, filters}` plus the offset / sessionId the previous page returned. */
+    fun categoryArgs(categoryId: String, page: Int, extend: Map<String, String>, next: Map<String, String>): Map<String, JsonElement> = buildMap {
+        put("id", JsonPrimitive(categoryId))
+        put("page", JsonPrimitive(page))
+        put("filters", JsonObject(extend.mapValues { JsonPrimitive(it.value) }))
+        next["offset"]?.let { o -> put("offset", o.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(o)) }
+        next["sessionId"]?.let { put("sessionId", JsonPrimitive(it)) }
     }
 
     fun detail(o: JsonObject, pluginId: String, id: String, type: String, page: Int = 1): Vod {

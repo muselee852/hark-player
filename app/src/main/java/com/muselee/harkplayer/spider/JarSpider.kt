@@ -80,4 +80,12 @@ object JarSpec {
         f.writeBytes(bytes)
         return f
     }
+
+    /** 一键更新插件: always re-downloads the jar; the cached copy is replaced only by a good (dex) jar. */
+    fun refresh(spec: String, dir: File, fetchBytes: (String) -> ByteArray) {
+        val s = parse(spec)
+        if (!s.url.startsWith("http")) throw SpiderException("spider jar 地址不支持：${s.url.take(60)}")
+        com.muselee.harkplayer.data.PluginUpdate.replaceIfOk(File(dir, CatHost.md5(s.url) + ".jar"),
+            { fetchBytes(s.url).let { if (s.img) extractFromImage(it) else it } }, ::hasDex)
+    }
 }
