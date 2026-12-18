@@ -17,6 +17,10 @@ object PlayerLauncher {
     const val EXTRA_HEADERS = "headers"
     /** Resume position when ExoPlayer hands a video over to mpv. */
     const val EXTRA_START_MS = "start_ms"
+    /** This launch belongs to [PlaybackSession] (player shows its 线路 / 选集). */
+    const val EXTRA_SESSION = "session"
+    /** User picked ExoPlayer in the player: don't hand over to mpv automatically. */
+    const val EXTRA_FORCE_EXO = "force_exo"
 
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
@@ -34,6 +38,8 @@ object PlayerLauncher {
         tempIds: List<String> = emptyList(),
         headers: Map<String, String> = emptyMap(),
         startMs: Long = 0,
+        forceExo: Boolean = false,
+        keepSession: Boolean = false,
     ) {
         com.muselee.harkplayer.log.AppLog.i("Play", "播放 ${titles.getOrNull(index).orEmpty()}（${if (mpv) "mpv" else "ExoPlayer"}）${urls.getOrNull(index)?.take(120)}")
         context.startActivity(
@@ -46,6 +52,10 @@ object PlayerLauncher {
                 .putExtra(EXTRA_TEMP_IDS, tempIds.toTypedArray())
                 .putExtra(EXTRA_HEADERS, headers.map { "${it.key}: ${it.value}" }.toTypedArray())
                 .putExtra(EXTRA_START_MS, startMs)
+                .putExtra(EXTRA_SESSION, keepSession || PlaybackSession.claim(name))
+                .putExtra(EXTRA_FORCE_EXO, forceExo)
+                // Same core already on screen (next episode): it reloads in place instead of stacking a second player.
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
     }
 

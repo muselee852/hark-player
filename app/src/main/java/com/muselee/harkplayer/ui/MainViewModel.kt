@@ -195,7 +195,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
                 else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
                 com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
-            }.onFailure { e -> _state.update { it.copy(message = "播放失败：${e.message}") } }
+            }.onFailure { e -> com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } }
         }
     }
 
@@ -210,6 +210,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays an episode: plugin play(), spider playerContent (+ 解析 / sniff), or the url itself. */
     fun playEpisode(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val site = _state.value.site
+        // Lets the player show 线路 / 选集 and open other episodes through this same path.
+        com.muselee.harkplayer.player.PlaybackSession.begin(vod.name,
+            vod.sources.map { com.muselee.harkplayer.player.PlaybackSession.Line(it.name, it.episodes.map { e -> e.name }) },
+            vod.sources.indexOf(source).coerceAtLeast(0), index) { ctx, l, e -> vod.sources.getOrNull(l)?.let { playEpisode(ctx, vod, it, e) } }
         when {
             vod.pluginId != null -> playPlugin(context, vod, source, index)
             site != null && site.isSpider -> playSpider(context, site, vod, source, index)
@@ -233,7 +237,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             null, trusted = true)
                     is com.muselee.harkplayer.spider.PlayTarget.Parsed -> error("unreachable")
                 }
-            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(message = "播放失败：${e.message}") } }
+            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } } }
         }
     }
 

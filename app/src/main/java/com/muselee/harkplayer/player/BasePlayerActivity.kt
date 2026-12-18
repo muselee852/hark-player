@@ -1,0 +1,390 @@
+package com.muselee.harkplayer.player
+
+import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.os.Bundle
+import android.util.Rational
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import com.muselee.harkplayer.ui.theme.AppTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
+
+/**
+ * Everything the two cores share: controls state, gestures' targets, 片头/片尾, 定时关闭, auto next episode,
+ * 选集 / 线路 (from [PlaybackSession]), 画中画 and 后台播放. Subclasses only drive their core
+ * ([PlayerActivity] = ExoPlayer, [MpvPlayerActivity] = mpv); their routing / proxy / cache logic is untouched.
+ */
+abstract class BasePlayerActivity : ComponentActivity() {
+
+    /** What 选集 / 线路 show. Live: [lines] are the channel's mirrors. Plain playlist: only [episodes]. */
+    data class Nav(val lines: List<String> = emptyList(), val line: Int = 0, val episodes: List<String> = emptyList(), val episode: Int = 0)
+
+    data class Indicator(val text: String, val progress: Float? = null)
+
+    // ---- state the controls draw ----
+    var videoTitle by mutableStateOf("")
+    var episodeTitle by mutableStateOf("")
+    var positionMs by mutableLongStateOf(0L)
+    var durationMs by mutableLongStateOf(0L)
+    var playing by mutableStateOf(false)
+    var buffering by mutableStateOf(false)
+    var speed by mutableFloatStateOf(1f)
+    var error by mutableStateOf<String?>(null)
+    var errorDetail by mutableStateOf("")
+    var info by mutableStateOf("")
+    var aspect by mutableStateOf(AspectMode.FIT)
+    var switching by mutableStateOf<String?>(null)
+    var pip by mutableStateOf(false)
+    var locked by mutableStateOf(false)
+    var indicator by mutableStateOf<Indicator?>(null)
+    var sleep by mutableStateOf(SleepTimer.OFF)
+    var skip by mutableStateOf(SkipRule())
+    var backgroundMode by mutableIntStateOf(0)
+    var boostSpeed by mutableFloatStateOf(2f)
+    var boosting by mutableStateOf(false)
+    var nav by mutableStateOf(Nav())
+
+    lateinit var prefs: PlayerPrefs
+    private var introChecked = false
+    private var outroDone = false
+    private var pausedByStop = false
+    private var lastProgressAt = 0L
+    private var indicatorJob: Job? = null
+    private var switchJob: Job? = null
+    private var speedBeforeBoost = 1f
+
+    // ---- what each core provides ----
+    abstract val engineName: String
+    abstract val isLive: Boolean
+    /** Items the core holds itself (a full episode list, or live mirrors). */
+    abstract val internalTitles: List<String>
+    abstract val internalIndex: Int
+    abstract fun playIndex(i: Int)
+    abstract fun setPlaying(play: Boolean)
+    abstract fun seekTo(ms: Long)
+    abstract fun applySpeed(s: Float)
+    abstract fun applyAspect(mode: AspectMode)
+    abstract fun retry()
+    /** Hand the same video and position to the other core. */
+    abstract fun switchEngine()
+    abstract fun cycleAudio()
+    abstract fun cycleSubtitle()
+    abstract fun refreshInfo()
+    /** Called every tick; ExoPlayer copies its position here, mpv pushes it from observers. */
+    open fun poll() {}
+    open fun onSleepChanged() {}
+    @Composable abstract fun VideoSurface(modifier: Modifier)
+
+    val sessionMode get() = intent?.getBooleanExtra(PlayerLauncher.EXTRA_SESSION, false) == true
+    /** Series / playlists open in portrait with episodes under the video; single videos open fullscreen. */
+    val portraitCapable get() = sessionMode || (!isLive && internalTitles.size > 1)
+    private val seriesKey get() = if (sessionMode) PlaybackSession.vodName.ifBlank { videoTitle } else videoTitle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
+        prefs = PlayerPrefs(this)
+        addOnPictureInPictureModeChangedListener(pipListener)
+        backgroundMode = prefs.backgroundMode
+        boostSpeed = prefs.boostSpeed
+        // One player at a time: a new one (other core / other episode) replaces the old.
+        current?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
+        current = WeakReference(this)
+    }
+
+    /** Subclass calls this once its core is ready. */
+    protected fun startChrome() {
+        requestedOrientation = if (portraitCapable) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onEpisodeStarted()
+        setContent { AppTheme { PlayerScreen(this) } }
+        lifecycleScope.launch {
+            while (isActive) { poll(); tick(); delay(500) }
+        }
+    }
+
+    /** New episode (or new intent): reset per-episode state. */
+    protected fun onEpisodeStarted() {
+        introChecked = false
+        outroDone = false
+        error = null
+        switching = null
+        switchJob?.cancel()
+        if (sessionMode && internalTitles.size > 1) PlaybackSession.moved(internalIndex)
+        skip = prefs.skipRule(seriesKey)
+        nav = buildNav()
+    }
+
+    private fun buildNav(): Nav = when {
+        sessionMode && PlaybackSession.lines.isNotEmpty() -> {
+            val l = PlaybackSession.line
+            Nav(PlaybackSession.lines.map { it.name }, l, PlaybackSession.lines.getOrNull(l)?.episodes.orEmpty(), PlaybackSession.episode)
+        }
+        isLive -> Nav(lines = internalTitles, line = internalIndex)
+        internalTitles.size > 1 -> Nav(episodes = internalTitles, episode = internalIndex)
+        else -> Nav()
+    }
+
+    private fun tick() {
+        val pos = positionMs
+        val dur = durationMs
+        if (!introChecked && dur > 0 && playing) {
+            introChecked = true
+            SkipLogic.introTarget(pos, skip.introMs)?.let { seekTo(it); flash("已跳过片头") }
+        }
+        if (!outroDone && playing && SkipLogic.atOutro(pos, dur, skip.outroMs)) {
+            outroDone = true
+            flash("已跳过片尾")
+            onEpisodeFinished()
+        }
+        if (sleep.expired(System.currentTimeMillis())) {
+            sleep = SleepTimer.OFF; onSleepChanged()
+            setPlaying(false)
+            flash("定时关闭：已暂停")
+        }
+        val now = System.currentTimeMillis()
+        if (playing && dur > 0 && now - lastProgressAt > 5000) {
+            lastProgressAt = now
+            PlaybackProgress.listener?.onProgress(seriesKey, nav.lines.getOrNull(nav.line).orEmpty(),
+                nav.episodes.getOrNull(nav.episode) ?: episodeTitle, nav.episode, pos, dur)
+        }
+    }
+
+    /** End of an episode (natural end or 片尾 reached): stop for the sleep timer, else play the next one. */
+    fun onEpisodeFinished() {
+        if (sleep.stopsAtEpisodeEnd) {
+            sleep = SleepTimer.OFF; onSleepChanged()
+            setPlaying(false)
+            flash("定时关闭：本集已播完")
+            return
+        }
+        if (hasNext()) nextEpisode()
+    }
+
+    // ---- 选集 / 线路 ----
+    fun hasNext() = nav.episode < nav.episodes.lastIndex
+
+    fun nextEpisode() { if (hasNext()) selectEpisode(nav.episode + 1) }
+
+    fun selectEpisode(e: Int) {
+        if (e == nav.episode && error == null) return
+        val ownList = !sessionMode || internalTitles.size == nav.episodes.size && internalTitles.size > 1
+        if (ownList) { playIndex(e); return }
+        openFromSession(nav.line, e, nav.episodes.getOrNull(e).orEmpty())
+    }
+
+    fun selectLine(l: Int) {
+        if (isLive) { playIndex(l); return }
+        if (!sessionMode) return
+        val eps = PlaybackSession.lines.getOrNull(l)?.episodes ?: return
+        openFromSession(l, nav.episode.coerceAtMost(eps.lastIndex), nav.lines.getOrNull(l).orEmpty())
+    }
+
+    /** For the error card: same episode on the next line. */
+    val canSwitchLine get() = nav.lines.size > 1
+    fun switchLine() = selectLine((nav.line + 1) % nav.lines.size.coerceAtLeast(1))
+
+    private fun openFromSession(line: Int, episode: Int, label: String) {
+        if (!PlaybackSession.open(this, line, episode)) return
+        switching = "正在打开 $label…"
+        error = null
+        switchJob?.cancel()
+        switchJob = lifecycleScope.launch {
+            repeat(80) {
+                delay(500)
+                PlaybackSession.failure?.let { fail(it); return@launch }
+            }
+            fail("打开超时，网络或片源没有响应")
+        }
+    }
+
+    private fun fail(message: String) {
+        switching = null
+        showError(message)
+    }
+
+    fun showError(detail: String) {
+        error = "这个视频暂时播不了。可以重试，或换一条线路。"
+        errorDetail = detail
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Only real play requests reload (a launcher intent just brings the player back).
+        if (intent.getStringArrayExtra(PlayerLauncher.EXTRA_URLS).isNullOrEmpty() && intent.data == null) return
+        val old = getIntent()
+        setIntent(intent)
+        reload(old)
+        onEpisodeStarted()
+    }
+
+    /** Load the intent now in [getIntent] in place; [old] is the one being replaced (clean up its temp files). */
+    protected abstract fun reload(old: Intent)
+
+    // ---- controls actions ----
+    fun togglePlay() = setPlaying(!playing)
+
+    fun chooseSpeed(s: Float) { speed = s; applySpeed(s) }
+
+    fun chooseAspect(m: AspectMode) { aspect = m; applyAspect(m) }
+
+    fun startBoost() {
+        if (boosting || !playing) return
+        boosting = true
+        speedBeforeBoost = speed
+        applySpeed(boostSpeed)
+        indicator = Indicator("${fmtSpeed(boostSpeed)} 倍速播放中")
+    }
+
+    fun endBoost() {
+        if (!boosting) return
+        boosting = false
+        applySpeed(speedBeforeBoost)
+        indicator = null
+    }
+
+    fun cycleBoost() {
+        boostSpeed = if (boostSpeed >= 3f) 2f else 3f
+        prefs.boostSpeed = boostSpeed
+    }
+
+    fun markIntro() {
+        skip = skip.markIntro(positionMs); prefs.setSkipRule(seriesKey, skip)
+        flash("片头设为 ${formatTime(skip.introMs)}，本剧每集自动跳过（长按清除）")
+    }
+
+    fun markOutro() {
+        if (durationMs <= 0) { flash("直播无法设置片尾"); return }
+        skip = skip.markOutro(positionMs, durationMs); prefs.setSkipRule(seriesKey, skip)
+        flash("片尾设为最后 ${formatTime(skip.outroMs)}，到点自动下一集（长按清除）")
+    }
+
+    fun clearIntro() { skip = skip.copy(introMs = 0); prefs.setSkipRule(seriesKey, skip); flash("已清除片头") }
+    fun clearOutro() { skip = skip.copy(outroMs = 0); prefs.setSkipRule(seriesKey, skip); flash("已清除片尾") }
+
+    fun chooseSleep(t: SleepTimer) {
+        sleep = t; onSleepChanged()
+        flash(if (t.active) "定时关闭：${t.label}" else "已取消定时关闭")
+    }
+
+    fun cycleBackgroundMode() {
+        backgroundMode = (backgroundMode + 1) % PlayerPrefs.BACKGROUND_LABELS.size
+        prefs.backgroundMode = backgroundMode
+    }
+
+    fun flash(text: String) {
+        indicator = Indicator(text)
+        indicatorJob?.cancel()
+        indicatorJob = lifecycleScope.launch { delay(2000); if (indicator?.text == text) indicator = null }
+    }
+
+    fun toggleOrientation(fullscreen: Boolean) {
+        requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    // ---- brightness / volume (gestures) ----
+    fun brightness(): Float {
+        val w = window.attributes.screenBrightness
+        if (w >= 0) return w
+        return runCatching {
+            android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+        }.getOrDefault(0.5f)
+    }
+
+    fun setBrightness(level: Float) {
+        window.attributes = window.attributes.apply { screenBrightness = level.coerceIn(0.01f, 1f) }
+        indicator = Indicator("亮度 ${(level * 100).toInt()}%", level)
+    }
+
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    fun volume(): Float = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    fun setVolume(level: Float) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, GestureMath.volumeIndex(level, max), 0)
+        indicator = Indicator("音量 ${(level * 100).toInt()}%", level)
+    }
+
+    // ---- 画中画 / 后台播放 ----
+    fun enterPip() {
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+            .onFailure { Toast.makeText(this, "这台手机不支持画中画", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (backgroundMode == 2 && playing) enterPip()
+    }
+
+    private val pipListener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
+        pip = info.isInPictureInPictureMode
+        // PiP window closed with its ✕: the activity is left stopped; end playback.
+        if (!pip && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) finish()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (backgroundMode == 1 && playing && !isFinishing && !isInPictureInPictureMode) PlaybackService.start(this, videoTitle)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PlaybackService.stop(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || isFinishing) return
+        if (backgroundMode != 1 && playing) { pausedByStop = true; setPlaying(false) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (pausedByStop) { pausedByStop = false; setPlaying(true) }
+    }
+
+    override fun onDestroy() {
+        removeOnPictureInPictureModeChangedListener(pipListener)
+        PlaybackService.stop(this)
+        if (current?.get() === this) current = null
+        super.onDestroy()
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    companion object {
+        private var current: WeakReference<BasePlayerActivity>? = null
+        fun fmtSpeed(s: Float) = if (s % 1f == 0f) "${s.toInt()}.0x" else "${s}x"
+    }
+}

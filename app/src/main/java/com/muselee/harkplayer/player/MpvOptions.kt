@@ -3,6 +3,7 @@ package com.muselee.harkplayer.player
 /** mpv settings tuned for high-bitrate 4K / Blu-ray remux playback on phones. Pure Kotlin so it is unit-tested. */
 object MpvOptions {
     const val VO = "gpu"
+    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
     private val speeds = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
 
     fun base(configDir: String): List<Pair<String, String>> = listOf(
@@ -26,7 +27,7 @@ object MpvOptions {
         "video-sync" to "audio",
         "framedrop" to "vo",
         "tls-verify" to "no",
-        "user-agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+        "user-agent" to USER_AGENT,
         "sub-auto" to "fuzzy",
         "slang" to "chi,chs,zh,zho,cht,eng",
         "alang" to "chi,zh,zho,eng",

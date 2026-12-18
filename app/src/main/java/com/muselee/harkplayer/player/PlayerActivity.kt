@@ -1,50 +1,23 @@
 package com.muselee.harkplayer.player
 
-import android.annotation.SuppressLint
-import androidx.annotation.OptIn
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.muselee.harkplayer.ui.theme.Cinema
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
-import androidx.media3.common.Tracks
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -53,44 +26,40 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import com.muselee.harkplayer.log.AppLog
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.muselee.harkplayer.data.Http
-import com.muselee.harkplayer.ui.theme.AppTheme
+import com.muselee.harkplayer.log.AppLog
 
+/** ExoPlayer core. Controls, gestures and episodes come from [BasePlayerActivity]. */
 @OptIn(UnstableApi::class)
-class PlayerActivity : ComponentActivity() {
+class PlayerActivity : BasePlayerActivity() {
 
-    private var player: ExoPlayer? = null
+    private var player by mutableStateOf<ExoPlayer?>(null)
     private var live = false
-    private var infoText by mutableStateOf("")
-    private var title by mutableStateOf("")
-    private var episodeTitle by mutableStateOf("")
-    private var error by mutableStateOf<String?>(null)
-    private var resizeMode by mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    private var titles: List<String> = emptyList()
     private var videoDecoder = ""
     private var audioDecoder = ""
     private var videoFormat: Format? = null
     private var audioFormat: Format? = null
     private var droppedFrames = 0
+    /** Already handed to mpv (temp files then belong to mpv), or one auto-switch tried for this video. */
+    private var switched = false
+
+    private val forceExo get() = intent.getBooleanExtra(PlayerLauncher.EXTRA_FORCE_EXO, false)
+
+    override val engineName = "ExoPlayer"
+    override val isLive get() = live
+    override val internalTitles get() = titles
+    override val internalIndex get() = player?.currentMediaItemIndex ?: 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
-
         val exo = buildPlayer()
         player = exo
-        loadFromIntent(exo)
-
-        setContent {
-            AppTheme(dark = true) {
-                PlayerScreen(exo)
-            }
-        }
+        if (!loadFromIntent(exo)) { finish(); return }
+        startChrome()
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -106,7 +75,8 @@ class PlayerActivity : ComponentActivity() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        // Request headers a source needs (plugin streams: Referer / User-Agent / Cookie ...).
+        // Request headers a source needs (plugin streams: Referer / User-Agent / Cookie ...). They are fixed per player,
+        // so a new episode with other headers rebuilds the player (see reload).
         val headers = intent.getStringArrayExtra(PlayerLauncher.EXTRA_HEADERS).orEmpty()
             .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }.toMutableMap()
         intent.getStringExtra(PlayerLauncher.EXTRA_REFERER)?.takeIf { it.isNotBlank() }?.let { headers.putIfAbsent("Referer", it) }
@@ -126,28 +96,37 @@ class PlayerActivity : ComponentActivity() {
                 )
                 addListener(playerListener)
                 addAnalyticsListener(analytics)
+                setPlaybackSpeed(speed)
+                pauseAtEndOfMediaItems = sleep.stopsAtEpisodeEnd
             }
     }
 
-    private fun loadFromIntent(exo: ExoPlayer) {
+    /** False when the intent has nothing to play. */
+    private fun loadFromIntent(exo: ExoPlayer): Boolean {
         val urls = intent.getStringArrayExtra(PlayerLauncher.EXTRA_URLS)?.toList()
         val items: List<MediaItem>
         val start: Int
         if (urls.isNullOrEmpty()) {
-            val uri: Uri = intent.data ?: run { finish(); return }
-            title = uri.lastPathSegment ?: "视频"
-            items = listOf(mediaItem(uri.toString(), title))
+            val uri: Uri = intent.data ?: return false
+            live = false
+            videoTitle = uri.lastPathSegment ?: "视频"
+            titles = listOf(videoTitle)
             start = 0
         } else {
-            val titles = intent.getStringArrayExtra(PlayerLauncher.EXTRA_TITLES)?.toList().orEmpty()
+            val given = intent.getStringArrayExtra(PlayerLauncher.EXTRA_TITLES)?.toList().orEmpty()
             live = intent.getBooleanExtra(PlayerLauncher.EXTRA_LIVE, false)
-            items = urls.mapIndexed { i, u -> mediaItem(u, titles.getOrNull(i) ?: "第${i + 1}集") }
-            start = intent.getIntExtra(PlayerLauncher.EXTRA_INDEX, 0).coerceIn(0, items.lastIndex)
-            title = intent.getStringExtra(PlayerLauncher.EXTRA_NAME) ?: ""
+            titles = urls.indices.map { given.getOrNull(it)?.takeIf(String::isNotBlank) ?: "第${it + 1}集" }
+            start = intent.getIntExtra(PlayerLauncher.EXTRA_INDEX, 0).coerceIn(0, urls.lastIndex)
+            videoTitle = intent.getStringExtra(PlayerLauncher.EXTRA_NAME).orEmpty()
         }
-        exo.setMediaItems(items, start, C.TIME_UNSET)
+        items = (urls ?: listOf(intent.data.toString())).mapIndexed { i, u -> mediaItem(u, titles[i]) }
+        episodeTitle = titles.getOrNull(start).orEmpty()
+        // Handover from mpv / resume: start at the given position.
+        val startMs = intent.getLongExtra(PlayerLauncher.EXTRA_START_MS, 0)
+        exo.setMediaItems(items, start, if (startMs > 0 && !live) startMs else C.TIME_UNSET)
         exo.prepare()
         exo.playWhenReady = true
+        return true
     }
 
     private fun mediaItem(url: String, name: String): MediaItem {
@@ -155,6 +134,17 @@ class PlayerActivity : ComponentActivity() {
             .setMediaMetadata(MediaMetadata.Builder().setTitle(name).build())
         MediaTypes.guess(url)?.let { builder.setMimeType(it) }
         return builder.build()
+    }
+
+    override fun reload(old: Intent) {
+        cleanupReplaced(old, intent)
+        switched = false
+        player?.release()
+        videoFormat = null; audioFormat = null; videoDecoder = ""; audioDecoder = ""; droppedFrames = 0
+        positionMs = 0; durationMs = 0
+        val exo = buildPlayer()
+        player = exo
+        if (!loadFromIntent(exo)) finish()
     }
 
     private val playerListener = object : Player.Listener {
@@ -168,19 +158,30 @@ class PlayerActivity : ComponentActivity() {
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 exo.seekToDefaultPosition(); exo.prepare(); return
             }
-            // Anything ExoPlayer cannot play goes to mpv automatically, at the same position.
-            if (!live) { autoSwitch("ExoPlayer 播放失败 ${e.errorCodeName}"); return }
-            error = "播放失败：${e.errorCodeName}\n${e.cause?.message ?: e.message ?: ""}"
+            // Anything ExoPlayer cannot play goes to mpv automatically, at the same position (unless the user chose Exo).
+            if (!live && !forceExo && !switched) { autoSwitch("ExoPlayer 播放失败 ${e.errorCodeName}"); return }
+            showError("${e.errorCodeName}  ${e.cause?.message ?: e.message ?: ""}".trim())
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            if (!live) MpvRouting.reasonFor(tracks)?.let(::autoSwitch)
+            if (!live && !forceExo) MpvRouting.reasonFor(tracks)?.let(::autoSwitch)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            error = null
             droppedFrames = 0
             episodeTitle = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+            onEpisodeStarted()
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            // End of the last item (or of a single episode): next episode from the series, or stop for the sleep timer.
+            // Not when paused at an item end by 播完本集 (playWhenReady is already false then).
+            if (state == Player.STATE_ENDED && !live && player?.playWhenReady == true) onEpisodeFinished()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // pauseAtEndOfMediaItems (set by 播完本集) paused at the end of an item.
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) onEpisodeFinished()
         }
     }
 
@@ -206,12 +207,13 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshInfo() {
+    override fun refreshInfo() {
         val v = videoFormat
         val a = audioFormat
-        infoText = buildString {
+        info = buildString {
+            append("内核 ExoPlayer")
             if (v != null) {
-                append("视频 ${v.width}x${v.height}")
+                append("\n视频 ${v.width}x${v.height}")
                 if (v.frameRate > 0) append(" @ ${"%.2f".format(v.frameRate)}fps")
                 if (v.bitrate > 0) append("  %.1f Mbps".format(v.bitrate / 1_000_000.0))
                 append("\n编码 ${v.sampleMimeType ?: v.codecs ?: "?"}")
@@ -227,65 +229,94 @@ class PlayerActivity : ComponentActivity() {
         it.startsWith("omx.google.") || it.startsWith("c2.android.") || it.contains("ffmpeg")
     }
 
-    @Composable
-    private fun PlayerScreen(exo: ExoPlayer) {
-        var controlsVisible by remember { mutableStateOf(true) }
-        var showInfo by remember { mutableStateOf(false) }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exo
-                        keepScreenOn = true
-                        setShowNextButton(!live)
-                        setShowPreviousButton(!live)
-                        setShowSubtitleButton(true)
-                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-                            controlsVisible = v == android.view.View.VISIBLE
-                        })
-                    }
-                },
-                update = { it.resizeMode = resizeMode },
-            )
-            if (controlsVisible) {
-                Row(
-                    Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Cinema.Background.copy(alpha = 0.85f), Color.Transparent)))
-                        .safeDrawingPadding().padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    TextButton(onClick = { finish() }) { Text("返回", color = Color.White) }
-                    Text(
-                        text = listOf(title, episodeTitle)
-                            .filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                        color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1,
-                    )
-                    TextButton(onClick = { resizeMode = nextResize(resizeMode) }) {
-                        Text(resizeLabel(resizeMode), color = Color.White)
-                    }
-                    TextButton(onClick = { showInfo = !showInfo }) { Text("信息", color = Color.White) }
-                    TextButton(onClick = { switchToMpv() }) { Text("换mpv", color = Color.White) }
-                }
-            }
-            if (showInfo) {
-                Text(
-                    infoText.ifBlank { "加载中…" },
-                    color = Color(0xFF9CFF9C), fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 56.dp, end = 12.dp)
-                        .background(Color(0x99000000)).padding(8.dp),
-                )
-            }
-            error?.let {
-                Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(Cinema.Card.copy(alpha = 0.95f)).padding(16.dp)) {
-                    Text(it, color = Color.White)
-                    TextButton(onClick = { error = null; exo.prepare(); exo.play() }) { Text("重试") }
-                }
-            }
-        }
+    // ---- BasePlayerActivity ----
+    override fun poll() {
+        val exo = player ?: return
+        positionMs = exo.currentPosition.coerceAtLeast(0)
+        durationMs = if (live || exo.isCurrentMediaItemLive || exo.duration == C.TIME_UNSET) 0 else exo.duration
+        playing = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
+        buffering = exo.playbackState == Player.STATE_BUFFERING
     }
 
-    private var switched = false
+    override fun playIndex(i: Int) {
+        val exo = player ?: return
+        if (i !in 0 until exo.mediaItemCount) return
+        if (live) exo.seekToDefaultPosition(i) else exo.seekTo(i, 0)
+        exo.prepare()
+        exo.play()
+    }
+
+    override fun setPlaying(play: Boolean) {
+        val exo = player ?: return
+        if (play && exo.playbackState == Player.STATE_IDLE) exo.prepare()
+        exo.playWhenReady = play
+        poll()
+    }
+
+    override fun seekTo(ms: Long) { player?.seekTo(ms) }
+
+    override fun applySpeed(s: Float) { player?.setPlaybackSpeed(s) }
+
+    override fun applyAspect(mode: AspectMode) {} // VideoSurface reads [aspect] directly.
+
+    override fun onSleepChanged() { player?.pauseAtEndOfMediaItems = sleep.stopsAtEpisodeEnd }
+
+    override fun retry() {
+        val exo = player ?: return
+        exo.prepare()
+        exo.play()
+    }
+
+    override fun switchEngine() = switchToMpv()
+
+    override fun cycleAudio() = cycleTrack(C.TRACK_TYPE_AUDIO, "音轨")
+
+    override fun cycleSubtitle() = cycleTrack(C.TRACK_TYPE_TEXT, "字幕")
+
+    /** Next track of [type]; subtitles also go through "off". */
+    private fun cycleTrack(type: Int, label: String) {
+        val exo = player ?: return
+        val options = exo.currentTracks.groups.filter { it.type == type }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+        if (options.isEmpty()) { flash("没有可切换的$label"); return }
+        val current = options.indexOfFirst { (g, i) -> g.isTrackSelected(i) }
+        val next = current + 1
+        val params = exo.trackSelectionParameters.buildUpon()
+        if (type == C.TRACK_TYPE_TEXT && next == options.size) {
+            params.clearOverridesOfType(type).setTrackTypeDisabled(type, true)
+            flash("$label：关")
+        } else {
+            val (g, i) = options[next % options.size]
+            params.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+            val f = g.getTrackFormat(i)
+            flash("$label：${f.label ?: f.language ?: "轨道${next % options.size + 1}"}")
+        }
+        exo.trackSelectionParameters = params.build()
+    }
+
+    @Composable
+    override fun VideoSurface(modifier: Modifier) {
+        val exo = player
+        val mode = aspect
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    keepScreenOn = true
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            update = { v ->
+                if (v.player !== exo) v.player = exo
+                v.resizeMode = when (mode.engine) {
+                    AspectMode.Fill.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    AspectMode.Fill.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    AspectMode.Fill.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                }
+            },
+        )
+    }
 
     private fun autoSwitch(reason: String) {
         if (switched) return
@@ -296,42 +327,20 @@ class PlayerActivity : ComponentActivity() {
     /** Re-open the same playlist and position in the mpv core. */
     private fun switchToMpv() {
         val exo = player ?: return
+        if (live) { flash("直播只用 ExoPlayer 播放"); return }
         switched = true
         val urls = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).localConfiguration?.uri.toString() }
-        val titles = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaMetadata.title?.toString().orEmpty() }
         PlayerLauncher.playlist(
-            this, title, titles, urls, exo.currentMediaItemIndex, mpv = true,
+            this, videoTitle, titles, urls, exo.currentMediaItemIndex, mpv = true,
             referer = intent.getStringExtra(PlayerLauncher.EXTRA_REFERER),
             tempIds = intent.getStringArrayExtra(PlayerLauncher.EXTRA_TEMP_IDS)?.toList().orEmpty(),
             headers = intent.getStringArrayExtra(PlayerLauncher.EXTRA_HEADERS).orEmpty()
                 .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() },
             startMs = exo.currentPosition,
+            keepSession = sessionMode,
         )
         finish()
     }
-
-    private fun nextResize(mode: Int) = when (mode) {
-        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-    }
-
-    private fun resizeLabel(mode: Int) = when (mode) {
-        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "裁剪"
-        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "拉伸"
-        else -> "适应"
-    }
-
-    @SuppressLint("WrongConstant")
-    private fun hideSystemBars() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-
-    override fun onStart() { super.onStart(); player?.playWhenReady = true }
-    override fun onStop() { super.onStop(); player?.pause() }
 
     override fun onDestroy() {
         // After a handover the temp cloud files belong to the mpv player, which cleans them up itself.

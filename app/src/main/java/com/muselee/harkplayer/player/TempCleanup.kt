@@ -11,3 +11,10 @@ internal fun cleanupTemp(intent: Intent?) {
     val ids = intent?.getStringArrayExtra(PlayerLauncher.EXTRA_TEMP_IDS)?.toList().orEmpty()
     if (ids.isNotEmpty()) AppScope.launch { TempFiles.delete(ids) }
 }
+
+/** A player loaded a new episode in place: clean up what the replaced one used, unless it is the same video again. */
+internal fun cleanupReplaced(old: Intent, new: Intent) {
+    val oldUrls = old.getStringArrayExtra(PlayerLauncher.EXTRA_URLS)?.toList()
+    if (oldUrls != null && oldUrls == new.getStringArrayExtra(PlayerLauncher.EXTRA_URLS)?.toList()) return
+    cleanupTemp(old)
+}
