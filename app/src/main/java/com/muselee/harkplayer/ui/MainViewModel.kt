@@ -93,6 +93,7 @@ data class UpdateUi(val running: Boolean = false, val done: Int = 0, val total: 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
     private val repo = Repository()
+    private val cache = com.muselee.harkplayer.data.HomeCache(java.io.File(app.cacheDir, "home"))
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var videoJob: Job? = null
@@ -106,7 +107,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val url = settings.subscriptionUrl.first()
             _state.update { it.copy(subscriptionUrl = url) }
-            if (url.isNotBlank()) loadSubscription(url, save = false)
+            if (url.isNotBlank()) loadSubscription(url, save = false, quiet = true)
         }
         viewModelScope.launch { settings.starredSites.collect { v -> _state.update { it.copy(starred = v) } } }
         viewModelScope.launch { settings.recentSites.collect { v -> _state.update { it.copy(recent = v) } } }
@@ -116,40 +117,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.lastUpdate.collect { v -> _state.update { it.copy(lastUpdate = v) } } }
     }
 
-    fun loadSubscription(url: String, save: Boolean = true) {
+    /**
+     * [quiet] (app start): shows the last loaded config and home list from disk at once, then loads the network
+     * copy behind it and only redraws (with the 已加载 message) when the subscription changed.
+     */
+    fun loadSubscription(url: String, save: Boolean = true, quiet: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(subscriptionUrl = url, loadingConfig = true, message = null) }
+            val cached = if (quiet) withContext(Dispatchers.IO) { cache.subscription(url) } else null
+            if (cached != null) {
+                _state.update { it.copy(subscriptionUrl = url) }
+                applyConfig(cached.first, cached.second, announce = false)
+            } else _state.update { it.copy(subscriptionUrl = url, loadingConfig = true, message = null) }
             if (save) settings.setSubscriptionUrl(url)
             val picks = settings.subChoices()
             runCatching { repo.loadSubscriptions(url) { picks[it] } }
                 .onSuccess { (config, failed) ->
-                    val groups = withContext(Dispatchers.IO) {
-                        config.sites.associate { s ->
-                            s.key to SourceCatalog.groupOf(s, if (s.type == Site.PLUGIN) com.muselee.harkplayer.plugin.Plugins.manifest(s.api)?.type else null)
-                        }
-                    }
-                    _state.update { it.copy(groups = groups) }
-                    val savedKey = settings.siteKeyFlow.first()
-                    val supported = config.sites.filter { it.supported }
-                    val hidden = settings.disabledSites.first().toSet() + settings.removedSites.first()
-                    val usable = supported.filterNot { it.key in hidden }
-                    val site = usable.firstOrNull { it.key == savedKey } ?: usable.firstOrNull()
-                    _state.update {
-                        it.copy(
-                            config = config, loadingConfig = false,
-                            message = if (config.sites.isEmpty() && config.lives.isEmpty() && config.choices.isNotEmpty()) "这是多仓订阅，请先选择一个仓库/线路" else "已加载：${supported.size} 个可用片源，${config.lives.size} 个直播源" +
-                                (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个片源暂不支持，详见日志）" else "" } +
-                                if (failed.isNotEmpty()) "；${failed.size} 个订阅加载失败（详见日志）" else "",
-                        )
-                    }
-                    site?.let { selectSite(it) }
-                    config.lives.firstOrNull()?.let { selectLive(it) }
+                    withContext(Dispatchers.IO) { cache.saveSubscription(url, config, failed) }
+                    if (cached?.first != config) applyConfig(config, failed, announce = true)
                 }
-                .onFailure { e -> _state.update { it.copy(loadingConfig = false, message = "订阅加载失败：${e.message}") } }
+                .onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (cached == null) _state.update { it.copy(loadingConfig = false, message = "订阅加载失败：${e.message}") }
+                    else com.muselee.harkplayer.log.AppLog.w("Sub", "后台刷新订阅失败，继续用上次的：${e.message}")
+                }
         }
     }
 
-    fun selectSite(site: Site) {
+    private suspend fun applyConfig(config: SubscriptionConfig, failed: List<String>, announce: Boolean) {
+        val groups = withContext(Dispatchers.IO) {
+            config.sites.associate { s ->
+                s.key to SourceCatalog.groupOf(s, if (s.type == Site.PLUGIN) com.muselee.harkplayer.plugin.Plugins.manifest(s.api)?.type else null)
+            }
+        }
+        _state.update { it.copy(groups = groups) }
+        val savedKey = settings.siteKeyFlow.first()
+        val supported = config.sites.filter { it.supported }
+        val hidden = settings.disabledSites.first().toSet() + settings.removedSites.first()
+        val usable = supported.filterNot { it.key in hidden }
+        val site = usable.firstOrNull { it.key == savedKey } ?: usable.firstOrNull()
+        _state.update {
+            it.copy(
+                config = config, loadingConfig = false,
+                message = if (!announce) it.message else if (config.sites.isEmpty() && config.lives.isEmpty() && config.choices.isNotEmpty()) "这是多仓订阅，请先选择一个仓库/线路" else "已加载：${supported.size} 个可用片源，${config.lives.size} 个直播源" +
+                    (config.sites.size - supported.size).let { n -> if (n > 0) "（$n 个片源暂不支持，详见日志）" else "" } +
+                    if (failed.isNotEmpty()) "；${failed.size} 个订阅加载失败（详见日志）" else "",
+            )
+        }
+        site?.let { selectSite(it, fromCache = true) }
+        config.lives.firstOrNull()?.let { selectLive(it) }
+    }
+
+    /** [fromCache]: show the home list saved on disk at once and refresh it quietly (subscription loads). */
+    fun selectSite(site: Site, fromCache: Boolean = false) {
         _state.update {
             it.copy(site = site, categories = emptyList(), categoryId = null, videos = emptyList(),
                 page = 1, pageCount = 1, vodStack = emptyList(), loadError = null, filters = emptyMap(), picked = emptyMap(), next = emptyMap())
@@ -160,20 +179,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         videoJob?.cancel()
         videoJob = viewModelScope.launch {
-            _state.update { it.copy(loadingVideos = true) }
+            val saved = if (fromCache) withContext(Dispatchers.IO) { cache.home(site.key) } else null
+            if (saved != null) _state.update {
+                it.copy(categories = saved.categories, filters = saved.filters, categoryId = saved.categoryId, videos = saved.videos,
+                    page = 1, pageCount = saved.pageCount, next = saved.next)
+            } else _state.update { it.copy(loadingVideos = true) }
+            val quiet = saved != null
             val home = runCatching { repo.categories(site) }
             home.onSuccess { page -> _state.update { it.copy(categories = page.categories, filters = page.filters, failedSites = it.failedSites - site.key) } }
             if (site.type == Site.PLUGIN || site.isSpider) {
                 // A plugin's / spider's home already gave page 1; with no items there, open its first category.
-                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.update { it.copy(loadingVideos = false, loadError = e.message ?: "未知错误", failedSites = it.failedSites + site.key) } }
+                home.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException && !quiet) _state.update { it.copy(loadingVideos = false, loadError = e.message ?: "未知错误", failedSites = it.failedSites + site.key) } }
                 val page = home.getOrNull() ?: return@launch
                 if (page.videos.isEmpty() && page.categories.isNotEmpty()) {
                     _state.update { it.copy(categoryId = page.categories.first().id) }
-                    loadPage(1)
-                } else _state.update { it.copy(videos = page.videos, page = 1, pageCount = 1, loadingVideos = false) }
+                    loadPage(1, quiet)
+                } else _state.update { it.copy(categoryId = null, videos = page.videos, page = 1, pageCount = 1, loadingVideos = false) }
+                saveHome(site)
                 return@launch
             }
-            loadPage(1)
+            loadPage(1, quiet)
+            saveHome(site)
         }
     }
 
@@ -203,9 +229,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         videoJob = viewModelScope.launch { loadPage(s.page + 1) }
     }
 
-    private suspend fun loadPage(page: Int) {
+    /** Keeps the home list just loaded for [site] so the next cold start shows it at once. */
+    private suspend fun saveHome(site: Site) {
+        val s = _state.value
+        if (s.site != site || s.loadError != null || s.videos.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            cache.saveHome(com.muselee.harkplayer.data.HomeCache.Home(site.key, s.categories, s.filters, s.categoryId, s.videos, s.pageCount, s.next))
+        }
+    }
+
+    /** [quiet]: refreshing a list already shown from disk: no spinner, and a failure keeps what is shown. */
+    private suspend fun loadPage(page: Int, quiet: Boolean = false) {
         val site = _state.value.site ?: return
-        _state.update { it.copy(loadingVideos = true) }
+        if (!quiet) _state.update { it.copy(loadingVideos = true) }
         val st = _state.value
         runCatching { repo.list(site, st.categoryId, page, Filters.extend(st.picked), if (page > 1) st.next else emptyMap()) }
             .onSuccess { result ->
@@ -217,6 +253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             .onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                if (quiet) { com.muselee.harkplayer.log.AppLog.w("Home", "后台刷新首页失败，继续显示上次的：${e.message}"); return }
                 _state.update { if (page == 1) it.copy(loadingVideos = false, loadError = e.message ?: "未知错误", failedSites = if (it.categoryId == null) it.failedSites + site.key else it.failedSites) else it.copy(loadingVideos = false, message = "加载更多失败：${e.message}") }
             }
     }

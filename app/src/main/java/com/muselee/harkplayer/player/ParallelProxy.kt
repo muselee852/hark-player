@@ -17,12 +17,16 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -58,6 +62,10 @@ class ParallelProxy(
         val busy = AtomicInteger(0)
         val netBytes = AtomicLong(0)
         @Volatile var prefetching = false
+        /** Bumped by every new player read (open / seek): older reads of this stream stop and free their connections. */
+        val generation = AtomicInteger(0)
+        /** Read-ahead chunks in flight by start offset; cancelled on a seek so playback gets the connections. */
+        val aheadJobs = ConcurrentHashMap<Long, Future<*>>()
 
         init { setLimit(tuner.limit) }
 
@@ -149,9 +157,14 @@ class ParallelProxy(
         out.write(head.toByteArray())
         out.flush()
         if (method == "HEAD") return
+        // A player reads one stream over one connection at a time, so a new read is a seek: the previous read's
+        // chunks and the read-ahead around the old position would otherwise keep every connection busy for
+        // tens of seconds (up to limit × chunk MB) before the new position gets a single byte.
+        val gen = up.generation.incrementAndGet()
+        up.aheadJobs.values.forEach { it.cancel(true) }
         up.readPos = start
         startPrefetch(up)
-        pump(up, start, endIncl, out)
+        pump(up, start, endIncl, out, gen)
     }
 
     private fun probe(up: Upstream) {
@@ -194,7 +207,8 @@ class ParallelProxy(
                 }
             } catch (e: Exception) {
                 last = e
-                if (e is InterruptedException) throw e
+                // Cancelled (seek / player closed): stop instead of retrying the request.
+                if (e is InterruptedException || Thread.currentThread().isInterrupted) throw e
                 AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}")
                 if (e is ThrottledException) {
                     up.setLimit(up.tuner.onThrottle())
@@ -208,7 +222,7 @@ class ParallelProxy(
         throw last ?: IOException("fetch failed")
     }
 
-    private fun pump(up: Upstream, start: Long, endIncl: Long, out: OutputStream) {
+    private fun pump(up: Upstream, start: Long, endIncl: Long, out: OutputStream, gen: Int) {
         val pool: ExecutorService = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
         val pending = ArrayDeque<Future<ByteArray>>()
         val plan = planChunks(start, endIncl, up.tuning.chunk).iterator()
@@ -216,7 +230,7 @@ class ParallelProxy(
             while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
             var pos = start
             while (pending.isNotEmpty()) {
-                val data = pending.removeFirst().get(120, TimeUnit.SECONDS)
+                val data = awaitChunk(pending.removeFirst(), up, gen)
                 while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
                 out.write(data)
                 out.flush()
@@ -231,6 +245,19 @@ class ParallelProxy(
         }
     }
 
+    /** Waits for a chunk, giving up as soon as a newer read (seek) of this stream starts or the player closed it. */
+    private fun awaitChunk(f: Future<ByteArray>, up: Upstream, gen: Int): ByteArray {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+        while (true) {
+            try {
+                return f.get(250, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                if (up.closed || up.generation.get() != gen) throw CancellationException("superseded")
+                if (System.nanoTime() > deadline) throw e
+            }
+        }
+    }
+
     /**
      * Read-ahead: fills missing cache blocks from just past the playback window up to [Upstream.aheadBytes]
      * ahead, using whatever connections playback leaves free. Paused while a download task fills the same cache.
@@ -240,7 +267,7 @@ class ParallelProxy(
         synchronized(up) { if (up.prefetching) return; up.prefetching = true }
         thread(isDaemon = true, name = "proxy-ahead") {
             val pool = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-ahead-dl").apply { isDaemon = true } }
-            val inflight = ConcurrentHashMap.newKeySet<Long>()
+            val inflight = up.aheadJobs
             var lastLog = 0L
             try {
                 while (!up.closed) {
@@ -253,17 +280,20 @@ class ParallelProxy(
                     if (block < 0 || chunkStart - up.readPos > ahead || inflight.size >= up.tuner.limit || up.gate.availablePermits() == 0) {
                         Thread.sleep(300); continue
                     }
-                    if (chunkStart in inflight) { Thread.sleep(200); continue }
+                    if (inflight.containsKey(chunkStart)) { Thread.sleep(200); continue }
                     var endBlock = block
                     val perChunk = (up.tuning.chunk / BlockCache.BLOCK).toInt()
                     while (endBlock + 1 < entry.blockCount && endBlock + 1 - block < perChunk && !entry.isCached(endBlock + 1) &&
-                        (endBlock + 1) * BlockCache.BLOCK !in inflight) endBlock++
+                        !inflight.containsKey((endBlock + 1) * BlockCache.BLOCK)) endBlock++
                     val end = minOf((endBlock + 1) * BlockCache.BLOCK, up.size) - 1
-                    inflight += chunkStart
-                    pool.submit {
-                        try { fetch(up, chunkStart, end) } catch (e: Exception) { AppLog.w("Proxy", "预读失败 ${up.name} @$chunkStart：${e.message}") }
-                        finally { inflight -= chunkStart }
-                    }
+                    // done() also runs when a seek cancels the job before it started, so the slot is always freed.
+                    val job = object : FutureTask<Unit>(Callable {
+                        try { fetch(up, chunkStart, end) } catch (e: Exception) {
+                            if (!Thread.currentThread().isInterrupted) AppLog.w("Proxy", "预读失败 ${up.name} @$chunkStart：${e.message}")
+                        }
+                    }) { override fun done() { inflight.remove(chunkStart, this) } }
+                    inflight[chunkStart] = job
+                    pool.execute(job)
                     val now = System.currentTimeMillis()
                     if (now - lastLog > 30_000) {
                         lastLog = now

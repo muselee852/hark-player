@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
@@ -19,6 +20,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Back on the home page (no page open; Compose back handlers come first) sends the app to the background
+        // like the Home key instead of closing it, so switching back shows the home at once.
+        onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
         setContent {
             // Follows the phone: white by day, dark by night.
             val dark = isSystemInDarkTheme()
