@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,6 +67,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     var boostSpeed by mutableFloatStateOf(2f)
     var boosting by mutableStateOf(false)
     var nav by mutableStateOf(Nav())
+    /** Opened from a show whose stream is still being found: the video area shows its cover and a spinner. */
+    var waiting by mutableStateOf(false)
 
     lateinit var prefs: PlayerPrefs
     private var introChecked = false
@@ -98,6 +101,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     open fun onSleepChanged() {}
     @Composable abstract fun VideoSurface(modifier: Modifier)
 
+    val pendingMode get() = intent?.getBooleanExtra(PlayerLauncher.EXTRA_PENDING, false) == true
     val sessionMode get() = intent?.getBooleanExtra(PlayerLauncher.EXTRA_SESSION, false) == true
     /** Series / playlists open in portrait with episodes under the video; single videos open fullscreen. */
     val portraitCapable get() = sessionMode || (!isLive && internalTitles.size > 1)
@@ -122,7 +126,9 @@ abstract class BasePlayerActivity : ComponentActivity() {
         requestedOrientation = if (portraitCapable) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onEpisodeStarted()
-        setContent { AppTheme { PlayerScreen(this) } }
+        // Under-video page follows the phone (light by day, dark by night); the video area stays black.
+        setContent { AppTheme(dark = isSystemInDarkTheme()) { PlayerScreen(this) } }
+        if (pendingMode) startWaiting()
         lifecycleScope.launch {
             while (isActive) { poll(); tick(); delay(500) }
         }
@@ -223,6 +229,28 @@ abstract class BasePlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Wait for the first stream of the show (it arrives through onNewIntent, or a player of the other core replaces this one). */
+    private fun startWaiting() {
+        waiting = true
+        error = null
+        switchJob?.cancel()
+        switchJob = lifecycleScope.launch {
+            repeat(120) {
+                delay(500)
+                if (PlaybackSession.dismissed) { finish(); return@launch }
+                nav = buildNav() // 线路 / 选集 show as soon as the detail is in
+                PlaybackSession.failure?.let { fail(it); return@launch }
+            }
+            fail("打开超时，网络或片源没有响应")
+        }
+    }
+
+    /** 重试 on the error card: before the first stream, open the show again; else the core retries. */
+    fun retryAny() {
+        error = null
+        if (waiting) { startWaiting(); PlaybackSession.retry(this) } else retry()
+    }
+
     private fun fail(message: String) {
         switching = null
         showError(message)
@@ -239,6 +267,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
         if (intent.getStringArrayExtra(PlayerLauncher.EXTRA_URLS).isNullOrEmpty() && intent.data == null) return
         val old = getIntent()
         setIntent(intent)
+        waiting = false
         reload(old)
         onEpisodeStarted()
     }
@@ -369,6 +398,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // Left before anything played: the open still running in the app must not start a player afterwards.
+        if (waiting && isFinishing && current?.get() === this) PlaybackSession.abandon()
         removeOnPictureInPictureModeChangedListener(pipListener)
         PlaybackService.stop(this)
         if (current?.get() === this) current = null

@@ -1,6 +1,9 @@
 package com.muselee.harkplayer.player
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * The series behind the player: all 线路 (play sources) and their episodes, so the player can show 选集 / 线路 and play
@@ -22,6 +25,43 @@ object PlaybackSession {
 
     /** Last resolve failure while the player waits for a new episode; the player shows it on its error card. */
     @Volatile var failure: String? = null
+
+    // ---- the show the player page is for (tapping a show opens the player straight away) ----
+    /** Title, cover, tags, intro shown under the video; observable, so the page updates when the detail arrives. */
+    var info by mutableStateOf<DetailInfo?>(null)
+    var onFavorite: (() -> Unit)? = null; private set
+    var onChangeSource: (() -> Unit)? = null; private set
+    /** Runs the whole open again (detail + play) when the first open failed before any line was known. */
+    private var restart: ((Context) -> Unit)? = null
+    private var openId = 0
+    /** Set when the open turned out to be a folder (list-mode plugin): the waiting player closes itself. */
+    @Volatile var dismissed = false; private set
+
+    /** A new show is being opened: forget the previous one's lines and opener. Returns its id (see [isCurrent]). */
+    fun prepare(info: DetailInfo, onFavorite: () -> Unit, onChangeSource: () -> Unit, restart: (Context) -> Unit): Int {
+        this.info = info
+        this.onFavorite = onFavorite
+        this.onChangeSource = onChangeSource
+        this.restart = restart
+        lines = emptyList(); line = 0; episode = 0; opener = null; vodName = info.name
+        failure = null; dismissed = false
+        return ++openId
+    }
+
+    /** False once the user left the waiting player or opened another show. */
+    fun isCurrent(id: Int) = id == openId
+    val currentId get() = openId
+
+    /** The waiting player was closed before anything played. */
+    fun abandon() { openId++ }
+
+    fun dismiss() { dismissed = true }
+
+    /** 重试 on the waiting player: the same episode again, or the whole open when no line was known yet. */
+    fun retry(context: Context) {
+        failure = null
+        if (!open(context, line, episode)) restart?.invoke(context)
+    }
 
     fun begin(vodName: String, lines: List<Line>, line: Int, episode: Int, opener: (Context, Int, Int) -> Unit) {
         this.vodName = vodName

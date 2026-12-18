@@ -58,6 +58,8 @@ class PlayerActivity : BasePlayerActivity() {
         super.onCreate(savedInstanceState)
         val exo = buildPlayer()
         player = exo
+        // Opened from a show: draw the page now; the stream comes in through onNewIntent (reload).
+        if (pendingMode) { videoTitle = intent.getStringExtra(PlayerLauncher.EXTRA_NAME).orEmpty(); startChrome(); return }
         if (!loadFromIntent(exo)) { finish(); return }
         startChrome()
     }

@@ -56,6 +56,7 @@ import com.muselee.harkplayer.ui.theme.Cinema
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(state: UiState, search: SearchUi, vm: MainViewModel, modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var text by remember(search.keyword) { mutableStateOf(search.keyword) }
     var tab by remember(search.keyword) { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -109,7 +110,7 @@ fun SearchScreen(state: UiState, search: SearchUi, vm: MainViewModel, modifier: 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(rows.size, key = { i -> "${rows[i].second.siteKey}|${rows[i].second.id}|$i" }) { i ->
                 val (siteName, v) = rows[i]
-                ResultRow(v, siteName) { vm.openVod(v) }
+                ResultRow(v, siteName) { vm.openVod(context, v) }
             }
             if (rows.isEmpty() && !search.running) item {
                 StateCard(if (search.total == 0) "没有可以搜索的片源（片源都不支持搜索，或都被关掉了）。" else "在已搜的片源里没找到「${search.keyword}」。")

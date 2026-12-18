@@ -56,6 +56,7 @@ object Pages {
 /** 我的: name line, 观看历史 row, list card (收藏 / 下载 / 本地视频 / 设置). */
 @Composable
 fun MineScreen(vm: MainViewModel, modifier: Modifier, open: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val history by vm.watch.history.collectAsState()
     val favorites by vm.watch.favorites.collectAsState()
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -63,7 +64,7 @@ fun MineScreen(vm: MainViewModel, modifier: Modifier, open: (String) -> Unit) {
         ListGroup(null) {
             ListRow(null, "观看历史", if (history.isEmpty()) "还没有" else "${history.size} 部", divider = history.isNotEmpty()) { open(Pages.HISTORY) }
             if (history.isNotEmpty()) LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(history.take(10), key = { it.key }) { e -> HistoryCard(e, Modifier.width(140.dp)) { vm.openEntry(e) } }
+                items(history.take(10), key = { it.key }) { e -> HistoryCard(e, Modifier.width(140.dp)) { vm.openEntry(context, e) } }
             }
         }
         Spacer(Modifier.size(12.dp))
@@ -78,13 +79,14 @@ fun MineScreen(vm: MainViewModel, modifier: Modifier, open: (String) -> Unit) {
 /** 观看历史: newest first; tap opens the detail (current episode orange there). */
 @Composable
 fun HistoryPage(vm: MainViewModel, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val history by vm.watch.history.collectAsState()
     Column(Modifier.fillMaxSize()) {
         PageTopBar("观看历史", onBack) { if (history.isNotEmpty()) TextButton(onClick = vm.watch::clearHistory) { Text("清空", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         if (history.isEmpty()) { StateCard("还没有观看记录。看过的剧会出现在这里，下次接着看。"); return@Column }
         LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(history, key = { it.key }) { e -> HistoryCard(e) { vm.openEntry(e) } }
+            items(history, key = { it.key }) { e -> HistoryCard(e) { vm.openEntry(context, e) } }
         }
     }
 }
@@ -92,13 +94,14 @@ fun HistoryPage(vm: MainViewModel, onBack: () -> Unit) {
 /** 我的收藏: poster grid. */
 @Composable
 fun FavoritesPage(vm: MainViewModel, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val favorites by vm.watch.favorites.collectAsState()
     Column(Modifier.fillMaxSize()) {
         PageTopBar("我的收藏", onBack)
         if (favorites.isEmpty()) { StateCard("还没有收藏。在详情页点「收藏」就会出现在这里。"); return@Column }
         LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(favorites, key = { it.key }) { e -> PosterCard(e.toVod()) { vm.openEntry(e) } }
+            items(favorites, key = { it.key }) { e -> PosterCard(e.toVod()) { vm.openEntry(context, e) } }
         }
     }
 }

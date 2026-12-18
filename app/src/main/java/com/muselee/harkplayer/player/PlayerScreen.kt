@@ -136,7 +136,8 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
             ) {
                 val ratio = a.aspect.ratio
                 a.VideoSurface(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.fillMaxSize())
-                if (!a.pip) {
+                if (a.waiting && !a.pip) WaitingCover(a)
+                else if (!a.pip) {
                     GestureLayer(a, fullscreen, onTap = { controls = !controls; poke++ })
                     if (a.buffering && a.error == null) CircularProgressIndicator(color = OnVideo, modifier = Modifier.size(40.dp))
                     Fade(controls, Modifier.fillMaxSize()) {
@@ -145,11 +146,13 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
                     }
                     a.indicator?.let { IndicatorPill(it, Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 40.dp)) }
                     if (showInfo) InfoBox(a.info, Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp))
+                }
+                if (!a.pip) {
                     a.switching?.let { SwitchingBox(it) }
                     a.error?.let { ErrorCard(a, it) }
                 }
             }
-            if (!fullscreen && !a.pip) PortraitDetails(a, Modifier.weight(1f))
+            if (!fullscreen && !a.pip) PortraitPage(a, Modifier.weight(1f))
         }
         if (fullscreen && !a.pip) {
             if (panel) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = false })
@@ -283,7 +286,7 @@ private fun Controls(
                     }
                     if (a.hasNext()) IconButton(onClick = { a.nextEpisode() }) { Icon(Icons.Filled.SkipNext, "下一集", tint = OnVideo) }
                     if (a.durationMs > 0) Text("${formatTime(a.positionMs)} / ${formatTime(a.durationMs)}", color = OnVideo, fontSize = 13.sp)
-                    else Text("直播", color = OnVideo, fontSize = 13.sp)
+                    else if (a.isLive) Text("直播", color = OnVideo, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         if (!a.isLive) {
@@ -303,7 +306,8 @@ private fun Controls(
                         SeekSlider(a, poke, Modifier.weight(1f).padding(horizontal = 6.dp))
                         Text(formatTime(a.durationMs), color = OnVideo, fontSize = 12.sp)
                     } else {
-                        Text("直播", color = OnVideo, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+                        // Unknown length: "直播" only for real live streams (a VOD still loading shows nothing).
+                        if (a.isLive) Text("直播", color = OnVideo, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
                         Spacer(Modifier.weight(1f))
                     }
                     IconButton(onClick = { a.toggleOrientation(fullscreen = false) }) { Icon(Icons.Filled.Fullscreen, "全屏", tint = OnVideo) }
@@ -471,29 +475,14 @@ private fun BoxScope.ErrorCard(a: BasePlayerActivity, message: String) {
                     textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { a.error = null; a.retry() }) { Text("重试") }
+                Button(onClick = { a.retryAny() }) { Text("重试") }
                 if (a.canSwitchLine) OutlinedButton(onClick = { a.switchLine() }) { Text("换线路", color = OnVideo) }
             }
         }
     }
 }
 
-/** Portrait: title, 线路, 选集 under the video. */
-@Composable
-private fun PortraitDetails(a: BasePlayerActivity, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(16.dp)) {
-        Text(a.videoTitle.ifBlank { a.episodeTitle }, style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (a.episodeTitle.isNotBlank() && a.episodeTitle != a.videoTitle) {
-            Text("正在播放：${a.episodeTitle}", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        }
-        Spacer(Modifier.height(12.dp))
-        EpisodeContent(a, dark = false, onPicked = {})
-    }
-}
-
-/** 线路 tabs + 选集 grid; shared by the portrait page and the landscape side panel. */
+/** 线路 tabs + 选集 grid for the landscape side panel. */
 @Composable
 private fun EpisodeContent(a: BasePlayerActivity, dark: Boolean, onPicked: () -> Unit) {
     val nav = a.nav

@@ -22,6 +22,9 @@ object PlayerLauncher {
     /** User picked ExoPlayer in the player: don't hand over to mpv automatically. */
     const val EXTRA_FORCE_EXO = "force_exo"
 
+    /** Opened from a show before its stream is known: the player waits (cover + spinner) for [playlist]. */
+    const val EXTRA_PENDING = "pending"
+
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
         val lower = url.lowercase()
@@ -55,6 +58,20 @@ object PlayerLauncher {
                 .putExtra(EXTRA_SESSION, keepSession || PlaybackSession.claim(name))
                 .putExtra(EXTRA_FORCE_EXO, forceExo)
                 // Same core already on screen (next episode): it reloads in place instead of stacking a second player.
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+    }
+
+    /**
+     * Opens the player page for a show right away, in portrait with its details under the video; the stream
+     * follows through [playlist] (same core: loads in place; other core: replaces this one).
+     */
+    fun pending(context: Context, name: String) {
+        context.startActivity(
+            Intent(context, PlayerActivity::class.java)
+                .putExtra(EXTRA_NAME, name)
+                .putExtra(EXTRA_PENDING, true)
+                .putExtra(EXTRA_SESSION, true)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
     }

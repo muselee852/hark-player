@@ -295,18 +295,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun siteOf(vod: Vod): Site? =
         _state.value.config?.sites?.firstOrNull { it.key == vod.siteKey } ?: _state.value.site
 
-    fun openVod(item: Vod) {
+    /**
+     * Opens a show the Tencent Video way: the player page comes up at once (portrait, cover + spinner, details
+     * underneath), the detail loads, and the resume episode (or episode 1) starts playing in place.
+     * A plugin list-mode detail (a folder of sub-items) opens the 详情 grid instead.
+     */
+    fun openVod(context: android.content.Context, item: Vod) {
         val st = _state.value
         val vod = if (item.siteKey.isNotEmpty()) item else item.copy(siteKey = st.selectedVod?.siteKey ?: st.site?.key.orEmpty())
-        _state.update { it.copy(vodStack = it.vodStack + vod) }
-        if (vod.sources.isNotEmpty()) return
-        val site = siteOf(vod) ?: return
+        val session = com.muselee.harkplayer.player.PlaybackSession
+        val id = session.prepare(infoOf(vod), onFavorite = { toggleFavorite(vod) },
+            onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item) })
+        com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name)
+        if (vod.sources.isNotEmpty()) { autoPlay(context, vod, id); return }
+        val site = siteOf(vod) ?: run { session.fail("这个片源已不在订阅里"); return }
         viewModelScope.launch {
-            _state.update { it.copy(loadingDetail = true) }
             runCatching { repo.detail(site, vod.id) }
-                .onSuccess { d -> replaceTop(vod) { d?.withListHints(vod) ?: vod }; _state.update { it.copy(loadingDetail = false) } }
-                .onFailure { e -> _state.update { it.copy(loadingDetail = false, message = "详情加载失败：${e.message}") } }
+                .onSuccess { d ->
+                    val full = d?.withListHints(vod) ?: vod
+                    if (!session.isCurrent(id)) return@onSuccess
+                    if (full.sources.isEmpty() && full.children.isNotEmpty()) {
+                        session.dismiss()
+                        _state.update { it.copy(vodStack = it.vodStack + full) }
+                    } else autoPlay(context, full, id)
+                }
+                .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) session.fail("详情加载失败：${e.message}") }
         }
+    }
+
+    private fun infoOf(vod: Vod) = com.muselee.harkplayer.player.DetailInfo(
+        name = vod.name, pic = vod.pic, picHeaders = vod.picHeaders, tags = listOf(vod.typeName, vod.year, vod.area),
+        remarks = vod.remarks, intro = com.muselee.harkplayer.player.DetailInfo.cleanIntro(vod.content),
+        favoriteKey = WatchEntry.keyOf(vod.siteKey, vod.id))
+
+    /** Shows the loaded detail on the player page and plays where the user left off (or episode 1). */
+    private fun autoPlay(context: android.content.Context, vod: Vod, id: Int) {
+        val session = com.muselee.harkplayer.player.PlaybackSession
+        if (!session.isCurrent(id)) return
+        session.info = infoOf(vod)
+        val seen = watch.find(WatchEntry.keyOf(vod.siteKey, vod.id))
+        val pick = com.muselee.harkplayer.player.DetailInfo.startPick(vod.sources.map { it.name }, vod.sources.map { it.episodes.size },
+            seen?.sourceName, seen?.episodeIndex)
+            ?: run { session.fail("这部没有可播放的地址，可以点「换源」去别的片源找找。"); return }
+        playEpisode(context, vod, vod.sources[pick.first], pick.second)
     }
 
     /** Next page of a plugin list-mode detail. */
@@ -344,12 +375,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return watch.toggleFavorite(WatchEntry.of(site, vod))
     }
 
-    /** 继续观看 / 历史 / 收藏 row: opens its detail when its source is still in the subscription. */
-    fun openEntry(e: WatchEntry) {
+    /** 继续观看 / 历史 / 收藏 row: opens its player page when its source is still in the subscription. */
+    fun openEntry(context: android.content.Context, e: WatchEntry) {
         if (_state.value.config?.sites?.none { it.key == e.siteKey } != false) {
             _state.update { it.copy(message = "「${e.siteName.ifBlank { e.siteKey }}」已不在订阅里，打不开了") }; return
         }
-        openVod(e.toVod())
+        openVod(context, e.toVod())
     }
 
     /** Writes 观看历史 for the episode being started and hands its saved position to the player. */
@@ -376,11 +407,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playPlugin(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val pluginId = vod.pluginId ?: return
         val ep = source.episodes.getOrNull(index) ?: return
+        val openId = com.muselee.harkplayer.player.PlaybackSession.currentId
         viewModelScope.launch {
             runCatching {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
                 val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
                 else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                // The user left the page while the stream was being found: don't pop a player up afterwards.
+                if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
                 com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId), startMs = takeResume())
             }.onFailure { e -> com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } }
         }
@@ -412,9 +446,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun playSpider(context: android.content.Context, site: Site, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val ep = source.episodes.getOrNull(index) ?: return
         val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
+        val openId = com.muselee.harkplayer.player.PlaybackSession.currentId
         viewModelScope.launch {
             runCatching {
-                when (val t = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())) {
+                val target = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())
+                // The user left the page while the stream was being found: don't pop a player up afterwards.
+                if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
+                when (val t = target) {
                     is com.muselee.harkplayer.spider.PlayTarget.Sniff -> SniffActivity.autoplay(context, title, t.url, t.headers)
                     is com.muselee.harkplayer.spider.PlayTarget.Direct ->
                         if (t.url.startsWith("http://127.0.0.1")) {

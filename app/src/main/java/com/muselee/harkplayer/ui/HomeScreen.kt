@@ -171,6 +171,7 @@ internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HomeContent(state: UiState, vm: MainViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val history by vm.watch.history.collectAsState()
     val recommend = state.categoryId == null
     val layout = remember(state.videos, recommend) { HomeLayout.split(state.videos, searching = !recommend) }
@@ -188,8 +189,8 @@ private fun HomeContent(state: UiState, vm: MainViewModel) {
             full("error") { StateCard("加载失败：${state.loadError}\n可以下拉或点重试，也可以换个片源。", button = "重试", onClick = vm::refresh) }
             return@LazyVerticalGrid
         }
-        if (recommend && layout.hero.isNotEmpty()) full("banner") { Banner(layout.hero) { vm.openVod(it) } }
-        if (recommend && history.isNotEmpty()) full("continue") { ContinueRow(history.take(10)) { vm.openEntry(it) } }
+        if (recommend && layout.hero.isNotEmpty()) full("banner") { Banner(layout.hero) { vm.openVod(context, it) } }
+        if (recommend && history.isNotEmpty()) full("continue") { ContinueRow(history.take(10)) { vm.openEntry(context, it) } }
         if (recommend) {
             sections.forEachIndexed { si, sec ->
                 full("sec$si") { SectionHeader(sec.title, sec.categoryId?.let { id -> { vm.selectCategory(id) } }) }
@@ -213,8 +214,9 @@ private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
 private fun LazyGridScope.posters(list: List<Vod>, prefix: String, state: UiState, vm: MainViewModel) {
     items(list.size, key = { "$prefix-${list[it].id}-$it" }) { i ->
         val v = list[i]
+        val context = androidx.compose.ui.platform.LocalContext.current
         if (v === state.videos.lastOrNull()) LaunchedEffect(state.videos.size) { vm.loadMore() }
-        PosterCard(v) { vm.openVod(v) }
+        PosterCard(v) { vm.openVod(context, v) }
     }
 }
 

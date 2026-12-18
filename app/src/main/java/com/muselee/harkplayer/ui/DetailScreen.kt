@@ -93,7 +93,7 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
             val meta = listOf(vod.typeName, vod.year, vod.area, source?.episodes?.size?.takeIf { it > 1 }?.let { "${it}集" }.orEmpty(), vod.remarks)
                 .filter { it.isNotBlank() }.distinct().joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Intro(vod)
+            Intro(com.muselee.harkplayer.player.DetailInfo.cleanIntro(vod.content), vod.id)
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                 Action(if (faved) Icons.Default.Star else Icons.Default.StarBorder, if (faved) "已收藏" else "收藏", faved) {
                     vm.toggleFavorite(vod)
@@ -118,11 +118,11 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
     }
 }
 
+/** Intro (plain [text]) folded to 3 lines with 展开 / 收起; [key] resets the fold for another show. */
 @Composable
-private fun Intro(vod: Vod) {
-    val text = vod.content.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").trim()
+internal fun Intro(text: String, key: Any) {
     if (text.isEmpty()) return
-    var open by remember(vod.id) { mutableStateOf(false) }
+    var open by remember(key) { mutableStateOf(false) }
     Column {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
@@ -132,7 +132,7 @@ private fun Intro(vod: Vod) {
 }
 
 @Composable
-private fun Action(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+internal fun Action(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
@@ -142,7 +142,7 @@ private fun Action(icon: ImageVector, label: String, on: Boolean, onClick: () ->
 
 /** 选集: 6 per row (3 when names are long); range tabs of [RANGE] for long lists. */
 @Composable
-private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
+internal fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
     var range by remember(names.size) { mutableIntStateOf(if (current >= 0) current / RANGE else 0) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("选集", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -177,10 +177,11 @@ private fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) {
 /** Sub-items of a plugin list-mode detail; tapping one opens its own detail. */
 @Composable
 private fun Children(vod: Vod, loading: Boolean, vm: MainViewModel) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         vod.children.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(c) } }
+                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(context, c) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
