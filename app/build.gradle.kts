@@ -14,8 +14,8 @@ android {
         applicationId = "com.muselee.harkplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.8.4"
+        versionCode = 15
+        versionName = "0.8.5"
         // Phones are arm64; keeps the APK small (mpv + FFmpeg are native libraries).
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }
@@ -45,10 +45,13 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("hark")
         }
+        // The APK for the phone: not debuggable (Compose runs much faster than in debug), same key and
+        // applicationId as debug, so it installs over a debug build without uninstalling.
+        // No R8: spiders (jar / JS) reach app and library classes by reflection, which shrinking would break.
         release {
             signingConfig = signingConfigs.getByName("hark")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -76,6 +79,8 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // Installs the Compose / library baseline profiles so lists and transitions are precompiled on the phone.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

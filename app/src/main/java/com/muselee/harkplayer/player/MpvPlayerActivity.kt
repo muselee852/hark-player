@@ -125,6 +125,8 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         loaded = false
         episodeTitle = titles.getOrNull(i).orEmpty()
         positionMs = 0; durationMs = 0
+        // Spinner until the file is open (as ExoPlayer shows while it buffers), not a bare black box.
+        buffering = true
         // Set every request option each time, so one episode's headers never leak into the next.
         mpv.setPropertyString("referrer", referer)
         mpv.setPropertyString("user-agent",
@@ -232,8 +234,10 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     }
 
     override fun event(eventId: Int) {
+        if (eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART) PlayTiming.end("mpv 开始播放")
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
-            main.post { loaded = true; playing = !paused; error = null }
+            main.post { loaded = true; playing = !paused; error = null; buffering = false }
+            PlayTiming.mark("mpv 打开文件")
             main.postDelayed({ runCatching { refreshInfo(); AppLog.i("mpv", "开始播放 $videoTitle $episodeTitle\n$info") } }, 1500)
         }
     }
@@ -320,7 +324,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
             forceExo = true,
             keepSession = sessionMode,
         )
-        finish()
+        finishQuietly()
     }
 
     override fun cycleAudio() {

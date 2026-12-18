@@ -34,8 +34,8 @@ import kotlin.concurrent.thread
 /**
  * Local multi-connection accelerator for single-connection-throttled links (Quark, PikPak).
  * The player reads http://127.0.0.1:port/s/<id>; each request is served by downloading the requested byte range
- * with parallel Range requests and writing them back in order. After every open/seek the first chunks ramp up
- * (1, 2, 4 MB) so playback starts fast.
+ * with parallel Range requests and writing them back in order. After every open/seek the first 1 MB chunk is
+ * fetched alone (full bandwidth, first picture sooner), then the next chunks ramp up (2, 4 MB) in parallel.
  *
  * Per stream ([Tuning]): one connection budget shared by playback reads and read-ahead, adapted by
  * [ConcurrencyTuner] (raised while it helps, lowered on 403/429). With a cache source, a read-ahead
@@ -62,6 +62,8 @@ class ParallelProxy(
         val busy = AtomicInteger(0)
         val netBytes = AtomicLong(0)
         @Volatile var prefetching = false
+        /** Playback chunks requested and not finished yet; read-ahead only uses connections playback leaves free. */
+        val playInFlight = AtomicInteger(0)
         /** Bumped by every new player read (open / seek): older reads of this stream stop and free their connections. */
         val generation = AtomicInteger(0)
         /** Read-ahead chunks in flight by start offset; cancelled on a seek so playback gets the connections. */
@@ -102,9 +104,13 @@ class ParallelProxy(
      * can then play with an empty [url]).
      */
     fun register(url: String, headers: Map<String, String>, source: MediaSource? = null, name: String = "",
-                 tuning: Tuning = Tuning(threads, chunkSize), aheadBytes: Long = 0, knownSize: Long = -1): String {
+                 tuning: Tuning = Tuning(threads, chunkSize), aheadBytes: Long = 0, knownSize: Long = -1,
+                 contentType: String? = null): String {
         val id = UUID.randomUUID().toString().replace("-", "")
-        streams[id] = Upstream(url, headers, source, name, tuning, aheadBytes).also { it.size = knownSize }
+        streams[id] = Upstream(url, headers, source, name, tuning, aheadBytes).also { u ->
+            u.size = knownSize
+            contentType?.let { u.contentType = it }
+        }
         AppLog.i("Proxy", "$name：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${tuning.chunk shr 20}MB，预读 ${aheadBytes shr 20}MB")
         return "http://127.0.0.1:$port/s/$id"
     }
@@ -138,7 +144,7 @@ class ParallelProxy(
         val out = BufferedOutputStream(socket.getOutputStream(), 256 * 1024)
         val up = id?.let { streams[it] } ?: run { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush(); return }
 
-        if (up.size < 0) runCatching { probe(up) }.onFailure { AppLog.e("Proxy", "获取文件信息失败：${up.name}", it); throw it }
+        if (up.size < 0) runCatching { probe(up); PlayTiming.mark("代理取得文件大小") }.onFailure { AppLog.e("Proxy", "获取文件信息失败：${up.name}", it); throw it }
         if (up.entry == null && up.source != null) up.entry = runCatching { BlockCache.entry(up.source, up.name, up.size) }
             .onFailure { AppLog.w("Proxy", "缓存不可用", it) }.getOrNull()
         val size = up.size
@@ -163,7 +169,6 @@ class ParallelProxy(
         val gen = up.generation.incrementAndGet()
         up.aheadJobs.values.forEach { it.cancel(true) }
         up.readPos = start
-        startPrefetch(up)
         pump(up, start, endIncl, out, gen)
     }
 
@@ -226,16 +231,38 @@ class ParallelProxy(
         val pool: ExecutorService = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
         val pending = ArrayDeque<Future<ByteArray>>()
         val plan = planChunks(start, endIncl, up.tuning.chunk).iterator()
+        // done() also runs for a chunk cancelled before it started, so the count never leaks.
+        fun refill(cap: Int) {
+            while (pending.size < cap && plan.hasNext()) {
+                val (a, b) = plan.next()
+                up.playInFlight.incrementAndGet()
+                val task = object : FutureTask<ByteArray>(Callable<ByteArray> { fetch(up, a, b) }) { override fun done() { up.playInFlight.decrementAndGet() } }
+                pool.execute(task)
+                pending += task
+            }
+        }
+        val t0 = System.currentTimeMillis()
         try {
-            while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
+            // The first chunk alone: sharing the line with the later (bigger) chunks would delay the first bytes
+            // the player needs by the whole parallel transfer.
+            refill(1)
             var pos = start
+            var first = true
             while (pending.isNotEmpty()) {
                 val data = awaitChunk(pending.removeFirst(), up, gen)
-                while (pending.size < up.tuner.limit && plan.hasNext()) { val (a, b) = plan.next(); pending += pool.submit<ByteArray> { fetch(up, a, b) } }
+                refill(up.tuner.limit)
                 out.write(data)
                 out.flush()
                 pos += data.size
                 up.readPos = pos
+                if (first) {
+                    first = false
+                    val ms = System.currentTimeMillis() - t0
+                    if (ms > 1000) AppLog.i("Proxy", "${up.name} @${start shr 20}MB 首块 ${data.size shr 10}KB 用时 $ms ms")
+                    PlayTiming.mark("代理送出首块（${start shr 20}MB 处）")
+                    // Read-ahead only after playback has its first bytes.
+                    startPrefetch(up)
+                }
             }
         } catch (_: Exception) {
             // Player closed the connection (seek / stop) or upstream failed; mpv reopens as needed.
@@ -277,7 +304,8 @@ class ParallelProxy(
                     val from = up.readPos + up.tuning.chunk * up.tuner.limit
                     val block = entry.firstMissing((from / BlockCache.BLOCK).toInt().coerceAtMost(entry.blockCount))
                     val chunkStart = block * BlockCache.BLOCK
-                    if (block < 0 || chunkStart - up.readPos > ahead || inflight.size >= up.tuner.limit || up.gate.availablePermits() == 0) {
+                    if (block < 0 || chunkStart - up.readPos > ahead || inflight.size + up.playInFlight.get() >= up.tuner.limit ||
+                        up.gate.availablePermits() == 0) {
                         Thread.sleep(300); continue
                     }
                     if (inflight.containsKey(chunkStart)) { Thread.sleep(200); continue }

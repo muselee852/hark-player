@@ -36,8 +36,8 @@ jobs:
       - name: Build FFmpeg for the MKV remuxer
         run: bash .github/scripts/build-ffmpeg.sh
 
-      - name: Unit tests, lint, debug APK
-        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Unit tests, lint, debug + release APK
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 
       - name: Summary
         if: always()
@@ -49,6 +49,15 @@ jobs:
         with:
           name: hark-player-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      # The one to install on the phone: release (not debuggable, faster UI), same key, installs over debug builds.
+      - name: Upload release APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hark-player-apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
       - name: Upload reports

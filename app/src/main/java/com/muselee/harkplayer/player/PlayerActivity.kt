@@ -61,6 +61,7 @@ class PlayerActivity : BasePlayerActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isFinishing) return // a waiting page that was already replaced (see BasePlayerActivity.onCreate)
         val exo = buildPlayer()
         player = exo
         // Opened from a show: draw the page now; the stream comes in through onNewIntent (reload).
@@ -195,6 +196,8 @@ class PlayerActivity : BasePlayerActivity() {
             updateMediaInfo()
             onEpisodeStarted()
         }
+
+        override fun onRenderedFirstFrame() { PlayTiming.end("ExoPlayer 出首帧") }
 
         override fun onPlaybackStateChanged(state: Int) {
             // End of the last item (or of a single episode): next episode from the series, or stop for the sleep timer.
@@ -372,7 +375,7 @@ class PlayerActivity : BasePlayerActivity() {
             startMs = exo.currentPosition,
             keepSession = sessionMode,
         )
-        finish()
+        finishQuietly()
     }
 
     override fun onDestroy() {

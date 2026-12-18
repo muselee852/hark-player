@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.WindowManager
@@ -83,6 +84,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     private var promptJob: Job? = null
     private var switchJob: Job? = null
     private var speedBeforeBoost = 1f
+    /** This page replaced a player page that was in landscape (fullscreen): stay in landscape. */
+    private var replacedLandscape = false
 
     // ---- what each core provides ----
     abstract val engineName: String
@@ -121,14 +124,20 @@ abstract class BasePlayerActivity : ComponentActivity() {
         addOnPictureInPictureModeChangedListener(pipListener)
         backgroundMode = prefs.backgroundMode
         boostSpeed = prefs.boostSpeed
-        // One player at a time: a new one (other core / other episode) replaces the old.
-        current?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
+        // The waiting page was already replaced by an mpv page before the system ever showed it: close silently.
+        if (pendingMode && PlayerLauncher.replacedBeforeShown(intent)) { finishQuietly(); return }
+        // One player at a time: a new one (other core / other episode) replaces the old, with no close animation
+        // (the new page looks the same, so the switch is invisible).
+        current?.get()?.takeIf { it !== this && !it.isFinishing }?.let { old ->
+            replacedLandscape = old.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            old.finishQuietly()
+        }
         current = WeakReference(this)
     }
 
     /** Subclass calls this once its core is ready. */
     protected fun startChrome() {
-        requestedOrientation = if (portraitCapable) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+        requestedOrientation = if (portraitCapable && !replacedLandscape) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onEpisodeStarted()
         // Under-video page follows the phone (light by day, dark by night); the video area stays black.
@@ -220,6 +229,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     fun switchLine() = selectLine((nav.line + 1) % nav.lines.size.coerceAtLeast(1))
 
     private fun openFromSession(line: Int, episode: Int, label: String) {
+        PlayTiming.start("选集 $label")
         if (!PlaybackSession.open(this, line, episode)) return
         switching = "正在打开 $label…"
         error = null
@@ -261,6 +271,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     }
 
     fun showError(detail: String) {
+        PlayTiming.end("打开失败：$detail")
         error = "这个视频暂时播不了。可以重试，或换一条线路。"
         errorDetail = detail
     }
@@ -425,6 +436,17 @@ abstract class BasePlayerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** Close with no animation (a player page of the same look takes over, or one that should never be seen). */
+    fun finishQuietly() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            finish()
+        } else {
+            finish()
+            @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        }
+    }
+
     @SuppressLint("WrongConstant")
     private fun hideSystemBars() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -435,6 +457,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
 
     companion object {
         private var current: WeakReference<BasePlayerActivity>? = null
+        /** A player page is open (a new player launch replaces it). */
+        val onScreen get() = current?.get()?.isFinishing == false
         fun fmtSpeed(s: Float) = if (s % 1f == 0f) "${s.toInt()}.0x" else "${s}x"
     }
 }

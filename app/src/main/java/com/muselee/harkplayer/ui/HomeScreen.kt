@@ -252,7 +252,7 @@ private fun Banner(items: List<Vod>, onOpen: (Vod) -> Unit) {
     LaunchedEffect(items.size) {
         while (items.size > 1) { delay(4000); pager.animateScrollToPage((pager.currentPage + 1) % items.size) }
     }
-    Box(Modifier.fillMaxWidth().height(96.dp).softShadow(RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))) {
+    Box(Modifier.fillMaxWidth().height(96.dp).softShadow(RoundedCornerShape(16.dp))) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             val v = items[page]
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(v) }) {
@@ -289,7 +289,7 @@ private fun ContinueRow(list: List<WatchEntry>, onOpen: (WatchEntry) -> Unit) {
 @Composable
 internal fun HistoryCard(e: WatchEntry, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(interactionSource = null, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).softShadow(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).softShadow(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(e.pic, e.picHeaders), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             if (e.progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
                 Box(Modifier.fillMaxWidth(e.progress).fillMaxHeight().background(Color.White))

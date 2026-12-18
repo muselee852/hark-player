@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -126,7 +125,7 @@ fun SearchScreen(state: UiState, search: SearchUi, vm: MainViewModel, modifier: 
 private fun ResultRow(v: Vod, siteName: String, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(64.dp).height(90.dp).softShadow(RoundedCornerShape(10.dp), 4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+            modifier = Modifier.width(64.dp).height(90.dp).softShadow(RoundedCornerShape(10.dp), 4.dp).background(MaterialTheme.colorScheme.surfaceVariant))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(v.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = listOf(v.year, v.typeName, v.remarks).filter { it.isNotBlank() }.joinToString(" · ")

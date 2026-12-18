@@ -24,6 +24,20 @@ object PlayerLauncher {
 
     /** Opened from a show before its stream is known: the player waits (cover + spinner) for [playlist]. */
     const val EXTRA_PENDING = "pending"
+    private const val EXTRA_SEQ = "launch_seq"
+
+    @Volatile private var seq = 0
+    /** [seq] of the last launch of the mpv page (it replaces a waiting ExoPlayer page instead of loading in it). */
+    @Volatile private var mpvSeq = 0
+
+    /**
+     * A waiting page that the system only creates after an mpv page already replaced it (stream found before the
+     * waiting page was ever shown, then back pressed): it must close at once instead of showing up again.
+     */
+    fun replacedBeforeShown(intent: android.content.Intent?): Boolean {
+        val mine = intent?.getIntExtra(EXTRA_SEQ, 0) ?: 0
+        return mine != 0 && mpvSeq > mine
+    }
 
     /** Local files and Blu-ray style containers go to mpv; streams go to ExoPlayer. */
     fun prefersMpv(url: String): Boolean {
@@ -45,6 +59,12 @@ object PlayerLauncher {
         keepSession: Boolean = false,
     ) {
         com.muselee.harkplayer.log.AppLog.i("Play", "播放 ${titles.getOrNull(index).orEmpty()}（${if (mpv) "mpv" else "ExoPlayer"}）${urls.getOrNull(index)?.take(120)}")
+        PlayTiming.mark("启动播放器（${if (mpv) "mpv" else "ExoPlayer"}）")
+        val session = keepSession || PlaybackSession.claim(name)
+        if (mpv) mpvSeq = ++seq
+        // A player page is already up (the waiting page or the other core): the new page takes its place with no
+        // open animation, so the user sees the same page start playing instead of a second page sliding in.
+        val replacing = session || BasePlayerActivity.onScreen
         context.startActivity(
             Intent(context, if (mpv) MpvPlayerActivity::class.java else PlayerActivity::class.java)
                 .putExtra(EXTRA_NAME, name)
@@ -55,10 +75,11 @@ object PlayerLauncher {
                 .putExtra(EXTRA_TEMP_IDS, tempIds.toTypedArray())
                 .putExtra(EXTRA_HEADERS, headers.map { "${it.key}: ${it.value}" }.toTypedArray())
                 .putExtra(EXTRA_START_MS, startMs)
-                .putExtra(EXTRA_SESSION, keepSession || PlaybackSession.claim(name))
+                .putExtra(EXTRA_SESSION, session)
                 .putExtra(EXTRA_FORCE_EXO, forceExo)
                 // Same core already on screen (next episode): it reloads in place instead of stacking a second player.
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .apply { if (replacing) addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION) }
         )
     }
 
@@ -72,6 +93,7 @@ object PlayerLauncher {
                 .putExtra(EXTRA_NAME, name)
                 .putExtra(EXTRA_PENDING, true)
                 .putExtra(EXTRA_SESSION, true)
+                .putExtra(EXTRA_SEQ, ++seq)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
     }

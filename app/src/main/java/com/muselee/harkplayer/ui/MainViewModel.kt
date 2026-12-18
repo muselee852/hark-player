@@ -341,6 +341,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val vod = if (item.siteKey.isNotEmpty()) item else item.copy(siteKey = st.selectedVod?.siteKey ?: st.site?.key.orEmpty())
         val session = com.muselee.harkplayer.player.PlaybackSession
+        com.muselee.harkplayer.player.PlayTiming.start("「${vod.name}」")
         val id = session.prepare(infoOf(vod), onFavorite = { toggleFavorite(vod) },
             onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item) })
         com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name)
@@ -349,6 +350,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { repo.detail(site, vod.id) }
                 .onSuccess { d ->
+                    com.muselee.harkplayer.player.PlayTiming.mark("详情加载")
                     val full = d?.withListHints(vod) ?: vod
                     if (!session.isCurrent(id)) return@onSuccess
                     if (full.sources.isEmpty() && full.children.isNotEmpty()) {
@@ -450,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
                 val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
                 else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                com.muselee.harkplayer.player.PlayTiming.mark("插件取流")
                 // The user left the page while the stream was being found: don't pop a player up afterwards.
                 if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
                 com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId), startMs = takeResume())
@@ -468,6 +471,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays an episode: plugin play(), spider playerContent (+ 解析 / sniff), or the url itself. */
     fun playEpisode(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val site = siteOf(vod)
+        com.muselee.harkplayer.player.PlayTiming.mark("开始取流 ${source.name} 第${index + 1}集")
         val resumeMs = recordPlay(vod, source, index)
         // Lets the player show 线路 / 选集 and open other episodes through this same path.
         com.muselee.harkplayer.player.PlaybackSession.begin(vod.name,
@@ -487,6 +491,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val target = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())
+                com.muselee.harkplayer.player.PlayTiming.mark("爬虫取流")
                 // The user left the page while the stream was being found: don't pop a player up afterwards.
                 if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
                 when (val t = target) {

@@ -13,6 +13,7 @@ import com.muselee.harkplayer.log.AppLog
 /** Plays a cloud file in mpv: from the cache when complete, else through the parallel proxy with read-ahead. */
 object SourcePlayer {
     suspend fun play(context: Context, name: String, source: MediaSource) {
+        PlayTiming.start("网盘 $name")
         val proxy = ParallelProxy.get(Http.client)
         BlockCache.completeSize(source.key)?.let { size ->
             AppLog.i("Play", "已完整缓存，直接从本机播放：$name")
@@ -21,6 +22,7 @@ object SourcePlayer {
             return
         }
         val r = Sources.resolve(source)
+        PlayTiming.mark("网盘取直链")
         if (r.hls) {
             // shortcut: HLS goes straight to mpv with no parallel segment prefetch through the proxy, add segment prefetch when HLS sources stall on throttled links.
             PlayerLauncher.playlist(context, "", listOf(name), listOf(r.url), 0, mpv = true,

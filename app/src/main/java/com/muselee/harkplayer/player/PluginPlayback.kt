@@ -44,20 +44,28 @@ object PluginPlayback {
             PlayerLauncher.playlist(context, name, listOf(name), listOf(stream.url), 0, mpv = !exo, headers = stream.headers, startMs = startMs)
             return
         }
-        val ranged = withContext(Dispatchers.IO) { runCatching { acceptsRange(stream) }.getOrDefault(false) }
+        val range = withContext(Dispatchers.IO) { runCatching { rangeProbe(stream) }.getOrNull() }
+        PlayTiming.mark("检查分段请求")
         val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
-        if (!ranged) {
+        if (range == null) {
             AppLog.i(tag, "服务器不支持分段请求，直接播放")
             PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(stream.url), 0, mpv = mpv, headers = stream.headers, startMs = startMs)
             return
         }
+        // The size from this check is reused, so the proxy does not ask the server a second time before the first bytes.
         val local = ParallelProxy.get(Http.client).register(stream.url, stream.headers, HttpSource(stream.url, stream.headers), name,
-            QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30)
+            QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30, knownSize = range.first, contentType = range.second)
         PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(local), 0, mpv = mpv, startMs = startMs)
     }
 
-    private fun acceptsRange(s: PluginStream): Boolean {
+    /** Whole size and Content-Type when the server answers a Range request (206 with a total), else null. */
+    private fun rangeProbe(s: PluginStream): Pair<Long, String?>? {
         val req = Request.Builder().url(s.url).apply { s.headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=0-0").build()
-        return Http.client.newCall(req).execute().use { it.code == 206 }
+        return Http.client.newCall(req).execute().use { r ->
+            if (r.code != 206) return@use null
+            // 206 without a usable total: still ranged; -1 lets the proxy probe the size itself.
+            val total = r.header("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: -1L
+            total to r.header("Content-Type")
+        }
     }
 }

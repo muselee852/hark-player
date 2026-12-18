@@ -80,7 +80,7 @@ internal fun Vod.subtitle(): String = listOf(typeName, year).filter { it.isNotBl
 @Composable
 internal fun PosterCard(v: Vod, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(interactionSource = null, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).softShadow(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).softShadow(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(model = imageModel(v.pic, v.picHeaders), contentDescription = v.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize())
             if (v.remarks.isNotBlank()) {
@@ -163,8 +163,9 @@ internal fun clock(ms: Long): String {
 internal fun Modifier.raised(shape: Shape = RoundedCornerShape(16.dp), elevation: Dp = 6.dp, pressed: Boolean = false, accent: Boolean = false): Modifier {
     val p = LocalPalette.current
     val e by animateDpAsState(if (pressed) elevation / 4 else elevation, tween(120), label = "raise")
-    return this.shadow(e, shape, ambientColor = p.shadow, spotColor = p.shadow)
-        .clip(shape).background(if (accent) p.accentBrush else p.surfaceBrush)
+    // The shadow layer also clips to the shape (one layer per module instead of two).
+    return this.shadow(e, shape, clip = true, ambientColor = p.shadow, spotColor = p.shadow)
+        .background(if (accent) p.accentBrush else p.surfaceBrush)
         .border(1.dp, p.highlightBrush, shape)
 }
 
@@ -179,11 +180,11 @@ internal fun Modifier.raisedClickable(shape: Shape = RoundedCornerShape(16.dp), 
         .combinedClickable(interactionSource = src, indication = ripple(), enabled = enabled, onLongClick = onLongClick, onClick = onClick)
 }
 
-/** Soft shadow under a poster / banner / thumbnail. */
+/** Soft shadow under a poster / banner / thumbnail; also clips to [shape] (no extra clip layer needed). */
 @Composable
 internal fun Modifier.softShadow(shape: Shape, elevation: Dp = 6.dp): Modifier {
     val p = LocalPalette.current
-    return shadow(elevation, shape, ambientColor = p.shadow, spotColor = p.shadow)
+    return shadow(elevation, shape, clip = true, ambientColor = p.shadow, spotColor = p.shadow)
 }
 
 /** The screen's one primary action: glossy black (day) / white (night) with inverted text. */
