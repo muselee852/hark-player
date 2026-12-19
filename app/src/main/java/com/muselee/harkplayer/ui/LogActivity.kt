@@ -35,6 +35,25 @@ import kotlinx.coroutines.withContext
 
 /** Shows the app log (newest at the bottom) with copy / share / clear. */
 class LogActivity : ComponentActivity() {
+    /**
+     * Shares the log as a .txt file. Sent as text, a log this long is over Android's size limit for one hand-over
+     * between apps (about 1 MB, and 200k characters is ~400 KB before the share sheet copies it again), so the
+     * share sheet failed or the receiving app got nothing.
+     */
+    private fun shareLog(text: String) {
+        runCatching {
+            val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
+            val file = java.io.File(dir, "Hark影视日志.txt").apply { writeText(text) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.share", file)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "Hark影视日志")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri("log", uri)
+            startActivity(Intent.createChooser(send, "分享日志"))
+        }.onFailure { toast(this, "分享失败：${it.message}") }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -55,10 +74,7 @@ class LogActivity : ComponentActivity() {
                                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("log", text.takeLast(200_000)))
                                 toast(this@LogActivity, "已复制")
                             }) { Text("复制") }
-                            TextButton(onClick = {
-                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_SUBJECT, "Hark影视日志").putExtra(Intent.EXTRA_TEXT, text.takeLast(200_000)), "分享日志"))
-                            }) { Text("分享") }
+                            TextButton(onClick = { shareLog(text) }) { Text("分享") }
                             TextButton(onClick = { AppLog.clear(); text = "已清空" }) { Text("清空") }
                         }
                         SelectionContainer(Modifier.weight(1f)) {
