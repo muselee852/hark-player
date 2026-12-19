@@ -89,8 +89,6 @@ object BlockCache {
         return e
     }
 
-    /** Frees space so [incoming] more bytes fit under the limit, deleting least recently used entries except [keep]. */
-    @Synchronized
     /**
      * Bytes other caches keep inside the same 12 GB (covers, user 12-19: "图片，视频共用12GB，不用分"),
      * re-measured at most once a minute.
@@ -107,6 +105,8 @@ object BlockCache {
         return sharedBytes
     }
 
+    /** Frees space so [incoming] more bytes fit under the limit, deleting least recently used entries except [keep]. */
+    @Synchronized
     fun makeRoom(incoming: Long, keep: Set<String>) {
         var used = usedBytes() + sharedUsed()
         if (used + incoming <= limitBytes) return
