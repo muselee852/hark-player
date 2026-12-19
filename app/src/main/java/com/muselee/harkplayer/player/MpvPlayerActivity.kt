@@ -54,7 +54,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     private var fps = 0.0
     private var fileSize = 0L
     private var gamma = ""
-    /** This file plays with [MpvOptions.VO_DIRECT] (4K over 30 fps or HDR); mpv draws no subtitles then. */
+    /** This file plays with [MpvOptions.VO_DIRECT] (HDR on an HDR screen); mpv draws no subtitles then. */
     private var direct by mutableStateOf(false)
     /** The subtitle shown now is a picture (PGS/DVD), which only the OpenGL path can draw. */
     private var pictureSub = false
@@ -190,9 +190,6 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         mpv.setOptionString("force-window", "yes")
         mpv.setPropertyString("vo", if (direct) MpvOptions.VO_DIRECT else MpvOptions.VO)
         surfaceOn = true
-        // Back from the background / after rotating: the decoder still points at the old surface, so the picture
-        // stayed black until the next scene change. Restart the video decoder on the new surface.
-        if (started && loaded) runCatching { mpv.command(arrayOf("video-reload")) }
         if (!started) play(index)
     }
 
@@ -266,12 +263,14 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         maybeDirect()
     }
 
-    /** Once the video is known to be 4K over 30 fps or HDR (and has no subtitle track), hand it straight to the screen. */
+    private val hdrScreen by lazy { androidx.core.content.ContextCompat.getDisplayOrDefault(this).isHdr }
+
+    /** Once the video is known to be HDR10 / HLG on an HDR screen (no picture subtitle shown), hand it straight to the screen. */
     private fun maybeDirect() {
         if (direct || !loaded || !::mpv.isInitialized) return
-        if (!MpvOptions.wantsDirect(vw.toInt(), fps, gamma, pictureSub)) return
+        if (!MpvOptions.wantsDirect(gamma, hdrScreen, pictureSub)) return
         direct = true
-        AppLog.i("mpv", "4K/HDR：解码后直接上屏（不再经 GPU 调色）")
+        AppLog.i("mpv", "HDR：解码后直接上屏（不再经 GPU 调色）")
         runCatching {
             if (surfaceOn) mpv.setPropertyString("vo", MpvOptions.VO_DIRECT)
             // A different hwdec value restarts the decoder, so it now feeds the screen directly.

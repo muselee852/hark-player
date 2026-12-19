@@ -39,12 +39,12 @@ object MpvOptions {
     )
 
     /**
-     * 4K above 30 fps or HDR is too heavy for the OpenGL path on phones (frame timeouts, A/V desync seen on a
-     * 4K 50 fps HDR film), so it goes straight to the screen. That path draws no subtitles, so text subtitles are
-     * shown by the app instead; only a picture subtitle (Blu-ray PGS, DVD) being shown keeps the OpenGL path.
+     * As Tigerest-Theater 2.9.3 ships it: on an HDR screen, HDR10 / HLG video goes from MediaCodec straight to the
+     * SurfaceView (the system shows it as HDR; the OpenGL path tone-maps it and was too slow for a 4K 50 fps HDR
+     * film here). Text subtitles are drawn by the app; a picture subtitle (Blu-ray PGS, DVD) keeps the OpenGL path.
      */
-    fun wantsDirect(width: Int, fps: Double, gamma: String, pictureSubtitle: Boolean): Boolean =
-        !pictureSubtitle && (gamma == "pq" || gamma == "hlg" || (width >= 3000 && fps > 30.5))
+    fun wantsDirect(gamma: String, hdrScreen: Boolean, pictureSubtitle: Boolean): Boolean =
+        hdrScreen && !pictureSubtitle && (gamma == "pq" || gamma == "hlg")
 
     /** Subtitle codecs that are pictures, not text (cannot be shown from mpv's sub-text). */
     fun isPictureSubtitle(codec: String): Boolean = codec in setOf("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
