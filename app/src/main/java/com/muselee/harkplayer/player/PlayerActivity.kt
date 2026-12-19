@@ -79,7 +79,9 @@ class PlayerActivity : BasePlayerActivity() {
 
         // Bigger buffers so high-bitrate 4K (60-100 Mbps) streams don't stall.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20_000, 60_000, 2_000, 4_000)
+            // After a stall, wait for 15 s of video (was 4 s): on a link barely faster than the film's bitrate this is
+            // one pause and then a smooth stretch, not "play a few seconds, stall" over and over.
+            .setBufferDurationsMs(20_000, 60_000, 2_000, 15_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
