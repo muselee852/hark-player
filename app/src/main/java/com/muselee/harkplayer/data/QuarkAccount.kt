@@ -66,7 +66,8 @@ object QuarkAccount {
         get() = prefs.getInt("ahead_gb", 4)
         set(v) = prefs.edit().putInt("ahead_gb", v).apply()
 
-    fun tuning() = Tuning.of(threads, chunkMb, maxThreads)
+    // User 12-19: "就改成16线程固定，不增不减" — always 16 connections, never raised or lowered.
+    fun tuning() = Tuning.of(Tuning.QUARK_MAX_THREADS, chunkMb, Tuning.QUARK_MAX_THREADS)
 
     /** Headers the CDN wants for original links and transcoded segments (full cookie, else 412). */
     fun linkHeaders() = mapOf("Cookie" to cookie, "User-Agent" to PC_UA, "Referer" to REFERER)

@@ -27,6 +27,12 @@ class TuningTest {
         assertEquals(9, t.onWindow(3.8, true))
     }
 
+    @Test fun fixedCountNeverChanges() {
+        val t = ConcurrencyTuner(16, 2, 16)
+        assertEquals(16, t.onWindow(10.0, saturated = true))
+        assertEquals(16, t.onThrottle())
+    }
+
     @Test fun throttleLowersAndStopsRaising() {
         val t = ConcurrencyTuner(3, 2, 16)
         assertEquals(2, t.onThrottle())

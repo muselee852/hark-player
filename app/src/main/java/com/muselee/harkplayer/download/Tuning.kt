@@ -10,7 +10,7 @@ data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threa
     companion object {
         const val MB = 1L shl 20
         val DEFAULT = Tuning(16, 8 * MB)
-        const val QUARK_THREADS = 6
+        const val QUARK_THREADS = 16
         const val QUARK_MAX_THREADS = 16
         const val QUARK_CHUNK_MB = 16
 
@@ -40,6 +40,7 @@ class ConcurrencyTuner(start: Int, private val min: Int = 2, private val max: In
     private var bestPerConn = 0.0
     private var misses = 0
     private var raising = max > start
+    private val fixed = max <= start
 
     @Synchronized
     fun onWindow(bytesPerSec: Double, saturated: Boolean): Int {
@@ -56,6 +57,7 @@ class ConcurrencyTuner(start: Int, private val min: Int = 2, private val max: In
     @Synchronized
     fun onThrottle(): Int {
         raising = false
+        if (fixed) return limit // a fixed count (start == max) is never lowered either (user 12-19: 不增不减)
         limit = maxOf(minOf(min, limit), limit - 1)
         return limit
     }
