@@ -179,13 +179,26 @@ private fun HomeContent(state: UiState, vm: MainViewModel, showContinue: Boolean
     val layout = remember(state.videos, recommend) { HomeLayout.split(state.videos, searching = !recommend) }
     val sections = remember(layout.grid, state.categories) { HomeSections.split(layout.grid, state.categories) }
     val filters = state.categoryId?.let { state.filters[it] }.orEmpty()
-    // User 12-19: picking a category landed mid-page — the grid kept its old scroll, anchored on the footer while the
-    // new list was empty. Start each newly loaded list at the top.
+    // User 12-19: each 目录 keeps its own scroll. A 目录 not seen yet starts at the top; going back to one
+    // returns to where it was left. (Before, all 目录 shared one scroll, so a new one opened mid-page.)
     val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    // Not on first show (coming back from a player keeps the saved scroll): only when the list really changes.
-    val listKey = Triple(state.site?.key, state.categoryId, state.videos.isEmpty())
-    var shownKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listKey.toString()) }
-    LaunchedEffect(listKey) { if (shownKey != listKey.toString()) { shownKey = listKey.toString(); grid.scrollToItem(0) } }
+    val listKey = "${state.site?.key}|${state.categoryId}"
+    val hasItems = state.videos.isNotEmpty()
+    // The 目录 whose list the grid shows now; set on first show so coming back from a player keeps the saved scroll.
+    var shownKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listKey) }
+    val hasItemsNow by androidx.compose.runtime.rememberUpdatedState(hasItems)
+    val listKeyNow by androidx.compose.runtime.rememberUpdatedState(listKey)
+    LaunchedEffect(grid) {
+        androidx.compose.runtime.snapshotFlow { Triple(shownKey, grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset) }
+            .collect { (k, i, o) -> if (hasItemsNow && k == listKeyNow) HomeScroll.saved[k] = i to o }
+    }
+    LaunchedEffect(listKey, hasItems) {
+        if (hasItems && shownKey != listKey) {
+            shownKey = listKey
+            val (i, o) = HomeScroll.saved[listKey] ?: (0 to 0)
+            grid.scrollToItem(i, o)
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         state = grid,
@@ -317,4 +330,9 @@ private fun ChoiceList(config: com.muselee.harkplayer.data.SubscriptionConfig, v
         Text("这是多仓订阅，先选一个仓库/线路：", style = MaterialTheme.typography.titleMedium)
         config.choices.forEach { c -> OutlinedButton(onClick = { vm.chooseSub(c) }, modifier = Modifier.fillMaxWidth()) { Text(c.name, maxLines = 1) } }
     }
+}
+
+/** Scroll position of each 首页 目录 (source|category) for this app session: index and offset of the first visible item. */
+internal object HomeScroll {
+    val saved = HashMap<String, Pair<Int, Int>>()
 }
