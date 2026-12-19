@@ -47,4 +47,15 @@ class HomeCacheTest {
         assertEquals(a, cache.home("plugin:a"))
         assertEquals(b, cache.home("plugin:b"))
     }
+
+    @Test
+    fun eachCategoryKeepsItsOwnFirstPage() {
+        val cache = HomeCache(tmp.root)
+        val movie = HomeCache.Home("plugin:a", emptyList(), emptyMap(), "movie", listOf(Vod("1", "甲")), 3, emptyMap())
+        val tv = HomeCache.Home("plugin:a", emptyList(), emptyMap(), "tv", listOf(Vod("2", "乙")), 2, emptyMap())
+        cache.saveCategory(movie); cache.saveCategory(tv)
+        assertEquals(movie, cache.category("plugin:a", "movie"))
+        assertEquals(tv, cache.category("plugin:a", "tv"))
+        assertEquals(null, cache.category("plugin:b", "movie"))
+    }
 }

@@ -230,7 +230,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(categoryId = id, videos = emptyList(), page = 1, picked = emptyMap(), next = emptyMap(), loadError = null) }
         videoJob?.cancel()
-        videoJob = viewModelScope.launch { loadPage(1) }
+        videoJob = viewModelScope.launch {
+            // Saved page 1 of this 目录 from an earlier visit: show it at once, then refresh it quietly.
+            val saved = if (site != null && id != null) withContext(Dispatchers.IO) { cache.category(site.key, id) } else null
+            if (saved != null) _state.update { it.copy(videos = saved.videos, page = 1, pageCount = saved.pageCount, next = saved.next, loadingVideos = false) }
+            loadPage(1, quiet = saved != null)
+            saveCategory()
+        }
+    }
+
+    /** Keeps page 1 of the 目录 just loaded (no 筛选 picked) for the next first visit. */
+    private suspend fun saveCategory() {
+        val s = _state.value
+        val site = s.site ?: return
+        val id = s.categoryId ?: return
+        if (s.loadError != null || s.videos.isEmpty() || s.picked.isNotEmpty() || s.page != 1) return
+        withContext(Dispatchers.IO) {
+            cache.saveCategory(com.muselee.harkplayer.data.HomeCache.Home(site.key, s.categories, s.filters, id, s.videos, s.pageCount, s.next))
+        }
     }
 
     /** 筛选 pick: reloads the category from page 1 with the new choice. */

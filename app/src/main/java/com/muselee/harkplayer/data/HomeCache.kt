@@ -36,6 +36,20 @@ class HomeCache(private val dir: File) {
 
     fun saveHome(home: Home) = write(homeFile(home.siteKey), json.encodeToString(Home.serializer(), home))
 
+    /**
+     * Page 1 of one 目录 (category) of a source, so its first tap shows at once instead of a spinner
+     * (user 12-19 screen recording: every first tap on 电影/电视剧/综艺/动漫 spun for about 5 s).
+     */
+    private fun catFile(siteKey: String, categoryId: String) =
+        File(dir, "cat-" + Integer.toHexString(siteKey.hashCode()) + "-" + Integer.toHexString(categoryId.hashCode()) + ".json")
+
+    fun category(siteKey: String, categoryId: String): Home? = runCatching {
+        json.decodeFromString(Home.serializer(), catFile(siteKey, categoryId).readText())
+            .takeIf { it.siteKey == siteKey && it.categoryId == categoryId }
+    }.getOrNull()
+
+    fun saveCategory(home: Home) = home.categoryId?.let { write(catFile(home.siteKey, it), json.encodeToString(Home.serializer(), home)) }
+
     /** Write then rename, so a kill mid-write never leaves a half file behind. */
     private fun write(f: File, text: String) = runCatching {
         dir.mkdirs()
