@@ -89,7 +89,9 @@ object Spiders {
     private suspend fun <T> call(site: Site, fn: String, f: (SpiderApi) -> T): T = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         try {
-            val s = instance(site)
+            // Loading / starting the spider (jar download, init) had no time limit, so a stuck one spun forever
+            // (user 12-19 recording: some sources never stopped loading). Now it fails after 40 s with a message.
+            val s = timed(40) { instance(site) }
             if (site.isJsSpider) recentJs = s else recentJar = s
             timed(if (fn == "play") 45 else 35) { f(s) }.also { AppLog.d(TAG, "${site.name}.$fn 用时 ${System.currentTimeMillis() - started}ms") }
         } catch (e: Throwable) {
