@@ -47,6 +47,17 @@ class TuningTest {
         assertEquals(32, t.maxThreads)
     }
 
+    @Test fun pikPakLinksAlwaysGetEightConnections() {
+        // 12-19 log: PikPak links ran 16 connections and kept dropping; its CDN allows 8 per link.
+        val t = Tuning.forUrl("https://dl-z01a-0064.mypikpak.com/download/?fid=x", Tuning.DEFAULT)
+        assertEquals(8, t.threads)
+        assertEquals(8, t.maxThreads)
+        assertEquals(8, Tuning.forUrl("https://vod0001.mypikpak.net/a.mp4", Tuning(16, Tuning.MB, 16)).threads)
+        assertEquals(16, Tuning.forUrl("https://video-play.quark.cn/x", Tuning.DEFAULT).threads)
+        assertEquals(16, Tuning.forUrl("https://notmypikpak.com/x", Tuning.DEFAULT).threads)
+        assertEquals(16, Tuning.forUrl("", Tuning.DEFAULT).threads)
+    }
+
     @Test fun tempFilesSplit() {
         val (q, p) = TempFiles.split(listOf(TempFiles.quarkId("a"), "p1", TempFiles.quarkId("b")))
         assertEquals(listOf("a", "b"), q)

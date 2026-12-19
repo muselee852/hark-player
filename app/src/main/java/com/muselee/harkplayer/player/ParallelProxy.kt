@@ -114,6 +114,7 @@ class ParallelProxy(
     fun register(url: String, headers: Map<String, String>, source: MediaSource? = null, name: String = "",
                  tuning: Tuning = Tuning(threads, chunkSize), aheadBytes: Long = 0, knownSize: Long = -1,
                  contentType: String? = null): String {
+        val tuning = Tuning.forUrl(url, tuning)
         val id = UUID.randomUUID().toString().replace("-", "")
         streams[id] = Upstream(url, headers, source, name, tuning, aheadBytes).also { u ->
             u.size = knownSize

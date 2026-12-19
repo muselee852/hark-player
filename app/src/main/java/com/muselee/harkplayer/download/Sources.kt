@@ -72,9 +72,9 @@ object Sources {
         is PikPakSource -> {
             val s = PikPak.openShare(PikLink(source.shareId, "", source.passCode))
             val p = PikPak.play(source.shareId, s.passCodeToken, source.fileId)
-            Resolved(p.url, mapOf("User-Agent" to PikPak.UA), p.tempId)
+            Resolved(p.url, mapOf("User-Agent" to PikPak.UA), p.tempId, tuning = Tuning.PIKPAK)
         }
-        is PikPakOwnSource -> Resolved(PikPak.ownFileUrl(source.fileId), mapOf("User-Agent" to PikPak.UA))
+        is PikPakOwnSource -> Resolved(PikPak.ownFileUrl(source.fileId), mapOf("User-Agent" to PikPak.UA), tuning = Tuning.PIKPAK)
         is QuarkOwnSource -> quarkOriginal(source.fid, null)
     }
 

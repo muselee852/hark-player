@@ -4,6 +4,7 @@ package com.muselee.harkplayer.download
  * How many parallel Range connections (start / max) and how big each chunk is, per source.
  * Quark original links (logged in, /file/download): start 6 × 16 MB, adaptively raised while it helps;
  * more connections can trigger 403 risk control, which lowers it again.
+ * PikPak links (*.mypikpak.com / .net): fixed 8 — its CDN serves one link to at most 8 connections (more get 503).
  * Everything else (incl. Quark guest preview links): fixed 16 × 8 MB.
  */
 data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threads) {
@@ -13,6 +14,18 @@ data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threa
         const val QUARK_THREADS = 16
         const val QUARK_MAX_THREADS = 16
         const val QUARK_CHUNK_MB = 16
+        /** PikPak's cap per link (user 12-19: "上限8就调到8"). */
+        const val PIKPAK_THREADS = 8
+        val PIKPAK = Tuning(PIKPAK_THREADS, 8 * MB)
+
+        fun isPikPak(url: String): Boolean {
+            val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
+            return host == "mypikpak.com" || host.endsWith(".mypikpak.com") ||
+                host == "mypikpak.net" || host.endsWith(".mypikpak.net")
+        }
+
+        /** A PikPak link always gets [PIKPAK], whatever the caller passed; other links keep [tuning]. */
+        fun forUrl(url: String, tuning: Tuning): Tuning = if (isPikPak(url)) PIKPAK else tuning
 
         /** Clamps user settings; chunk is a whole number of 1 MB cache blocks. */
         fun of(threads: Int, chunkMb: Int, maxThreads: Int) = threads.coerceIn(1, 32).let { t ->
