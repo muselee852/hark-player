@@ -77,4 +77,21 @@ class PluginSubscriptionTest {
         assertEquals(listOf("com.b", "https://cms.example.com/api"), c.sites.map { it.api })
         assertEquals(listOf("https://bad.example.com/x.json"), failed)
     }
+
+    @Test fun failedDownloadKeepsInstalledCopyWhenSubscriptionIdDiffers() = runTest {
+        // User 12-19: 29 plugins listed, only 27 shown — a re-download failing for a plugin whose subscription id
+        // is not its manifest id dropped it, because the installed copy was looked up by the subscription id only.
+        val sub = """{"plugins":[{"id":"other.name","manifest":"a.pandaplugin"}]}"""
+        var online = true
+        val repo = Repository { url ->
+            when {
+                url.endsWith("subscription.json") -> sub
+                online -> bundle("com.real")
+                else -> throw java.io.IOException("timeout")
+            }
+        }
+        assertEquals("com.real", repo.loadSubscription("https://s2.example.com/subscription.json").sites.single().api)
+        online = false
+        assertEquals("com.real", repo.loadSubscription("https://s2.example.com/subscription.json").sites.single().api)
+    }
 }

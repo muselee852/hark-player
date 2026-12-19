@@ -41,7 +41,8 @@ object Plugins {
         for (e in sub.plugins) {
             val b = runCatching { installFrom(e.manifest, fetch) }.getOrElse { err ->
                 AppLog.w(TAG, "插件 ${e.name} 安装/更新失败：${err.message}")
-                installed(e.id)?.also { AppLog.i(TAG, "插件 ${e.name} 使用已安装的 v${it.manifest.version}") }
+                // The subscription's `id` may differ from the bundle's manifest id: also look the copy up by its url.
+                (installed(e.id) ?: sourceId(e.manifest)?.let(::installed))?.also { AppLog.i(TAG, "插件 ${e.name} 使用已安装的 v${it.manifest.version}") }
             } ?: continue
             sites += site(b)
         }
@@ -66,7 +67,26 @@ object Plugins {
     }
 
     /** A bundle (`.idjplugin` / `.pandaplugin`) or a bare manifest.json whose entry script sits next to it. */
-    suspend fun installFrom(url: String, fetch: suspend (String) -> String): PluginBundle {
+    suspend fun installFrom(url: String, fetch: suspend (String) -> String): PluginBundle =
+        installFromUrl(url, fetch).also { rememberSource(url, it.manifest.id) }
+
+    // url → manifest id of every plugin installed from a url (files/plugins/sources.tsv), so a failed re-download
+    // finds the installed copy even when the subscription names the plugin by another id.
+    private fun sourcesFile() = File(root ?: throw IllegalStateException("Plugins.init not called"), "sources.tsv")
+
+    private fun sources(): Map<String, String> = runCatching {
+        sourcesFile().readLines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    }.getOrDefault(emptyMap())
+
+    fun sourceId(url: String): String? = sources()[url]
+
+    @Synchronized private fun rememberSource(url: String, id: String) {
+        val all = sources()
+        if (all[url] == id) return
+        runCatching { sourcesFile().apply { parentFile?.mkdirs() }.writeText((all + (url to id)).entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+    }
+
+    private suspend fun installFromUrl(url: String, fetch: suspend (String) -> String): PluginBundle {
         val text = fetch(url)
         val o = runCatching { PluginFormat.json.parseToJsonElement(text.trim().removePrefix("\uFEFF")) as JsonObject }
             .getOrElse { throw PluginException("E_INSTALL", "插件地址返回的不是 JSON") }
