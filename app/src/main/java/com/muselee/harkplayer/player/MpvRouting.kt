@@ -27,6 +27,7 @@ object MpvRouting {
         return reasonForSubtitles(mimes)
     }
 
+    @OptIn(UnstableApi::class)
     fun isHeavy(colorTransfer: Int?, width: Int, fps: Float): Boolean =
         colorTransfer == C.COLOR_TRANSFER_ST2084 || colorTransfer == C.COLOR_TRANSFER_HLG || (width >= 3000 && fps > 30.5f)
 
