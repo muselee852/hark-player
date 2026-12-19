@@ -62,15 +62,17 @@ object CoverImages {
     }
 
     fun install(context: Context) {
+        com.muselee.harkplayer.download.BlockCache.sharedDirs =
+            listOf(java.io.File(context.cacheDir, "covers"), java.io.File(context.cacheDir, "covers-aes"))
         SingletonImageLoader.setSafe { ctx: PlatformContext ->
             ImageLoader.Builder(ctx).components {
                 add(AesCoverFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
             }.diskCache {
-                // Its own 1 GB folder for covers (separate from the 12 GB video cache). When full, the covers
-                // not seen the longest are dropped first (rolling overwrite, user 12-19); no time limit.
+                // Covers share the one 12 GB cache with videos (user 12-19): their size counts toward it, and when
+                // the 12 GB is full the least recently watched videos make room. No time limit.
                 coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { java.io.File(context.cacheDir, "covers").toOkioPath() })
-                    .maxSizeBytes(1L shl 30).build()
+                    .maxSizeBytes(com.muselee.harkplayer.download.BlockCache.limitBytes).build()
             }.build()
         }
     }
@@ -91,10 +93,6 @@ object CoverImages {
             val plain = decrypt(bytes, key, iv)
             runCatching {
                 java.io.File(dir, saved.name + ".tmp").apply { writeBytes(plain); renameTo(saved) }
-                // Rolling overwrite: past 200 MB, drop the least recently seen ones.
-                val files = dir.listFiles().orEmpty().sortedBy { it.lastModified() }
-                var total = files.sumOf { it.length() }
-                for (f in files) { if (total <= 200L shl 20) break; total -= f.length(); f.delete() }
             }
             SourceFetchResult(ImageSource(Buffer().write(plain), options.fileSystem), null, DataSource.NETWORK)
         }

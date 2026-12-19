@@ -91,8 +91,24 @@ object BlockCache {
 
     /** Frees space so [incoming] more bytes fit under the limit, deleting least recently used entries except [keep]. */
     @Synchronized
+    /**
+     * Bytes other caches keep inside the same 12 GB (covers, user 12-19: "图片，视频共用12GB，不用分"),
+     * re-measured at most once a minute.
+     */
+    @Volatile var sharedDirs: List<File> = emptyList()
+    @Volatile private var sharedBytes = 0L
+    @Volatile private var sharedAt = 0L
+    fun sharedUsed(): Long {
+        val now = System.currentTimeMillis()
+        if (now - sharedAt > 60_000) {
+            sharedBytes = sharedDirs.sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            sharedAt = now
+        }
+        return sharedBytes
+    }
+
     fun makeRoom(incoming: Long, keep: Set<String>) {
-        var used = usedBytes()
+        var used = usedBytes() + sharedUsed()
         if (used + incoming <= limitBytes) return
         for (m in list().sortedBy { it.meta.lastUsed }) {
             if (used + incoming <= limitBytes) break
