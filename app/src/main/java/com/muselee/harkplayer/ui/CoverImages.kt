@@ -47,8 +47,21 @@ object CoverImages {
         return c.doFinal(body)
     }
 
-    private val client: OkHttpClient by lazy {
-        Http.client.newBuilder().addInterceptor { chain ->
+    /**
+     * OkHttp lets only 5 requests per host run at once by default, and most covers come from one host (the cover
+     * worker, ~1-2 s each): a screen of 12-18 covers queued up and stayed white, and scrolling cancelled and
+     * re-queued them (user 12-19 recording). Covers get their own queue: 16 per host, 64 in all.
+     */
+    internal val dispatcher = okhttp3.Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 16 }
+
+    internal val client: OkHttpClient by lazy {
+        Http.client.newBuilder().dispatcher(dispatcher).addInterceptor { chain ->
+            // A dropped connection is tried once more before the cover is left blank.
+            try { chain.proceed(chain.request()) } catch (e: java.io.IOException) {
+                if (chain.call().isCanceled()) throw e
+                chain.proceed(chain.request())
+            }
+        }.addInterceptor { chain ->
             val r = chain.request()
             val ua = r.header("User-Agent")
             chain.proceed(if (ua == null || ua.startsWith("okhttp", true)) r.newBuilder().header("User-Agent", PluginHost.DEFAULT_UA).build() else r)
