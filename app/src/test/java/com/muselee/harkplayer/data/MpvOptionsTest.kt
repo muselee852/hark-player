@@ -16,13 +16,16 @@ class MpvOptionsTest {
     }
 
     @Test
-    fun heavyVideoGoesStraightToScreenUnlessItHasSubtitles() {
-        assertTrue(MpvOptions.wantsDirect(3840, 50.0, "", hasSubtitles = false))      // 4K 50 fps
-        assertTrue(MpvOptions.wantsDirect(3840, 23.976, "pq", hasSubtitles = false))  // HDR10
-        assertTrue(MpvOptions.wantsDirect(1920, 25.0, "hlg", hasSubtitles = false))   // HLG
-        assertEquals(false, MpvOptions.wantsDirect(3840, 23.976, "bt.1886", hasSubtitles = false)) // 4K 24 fps SDR
-        assertEquals(false, MpvOptions.wantsDirect(1920, 60.0, "", hasSubtitles = false))
-        assertEquals(false, MpvOptions.wantsDirect(3840, 50.0, "pq", hasSubtitles = true))
+    fun heavyVideoGoesStraightToScreenUnlessAPictureSubtitleIsShown() {
+        assertTrue(MpvOptions.wantsDirect(3840, 50.0, "", pictureSubtitle = false))      // 4K 50 fps
+        assertTrue(MpvOptions.wantsDirect(3840, 23.976, "pq", pictureSubtitle = false))  // HDR10
+        assertTrue(MpvOptions.wantsDirect(1920, 25.0, "hlg", pictureSubtitle = false))   // HLG
+        assertEquals(false, MpvOptions.wantsDirect(3840, 23.976, "bt.1886", pictureSubtitle = false)) // 4K 24 fps SDR
+        assertEquals(false, MpvOptions.wantsDirect(1920, 60.0, "", pictureSubtitle = false))
+        assertEquals(false, MpvOptions.wantsDirect(3840, 50.0, "pq", pictureSubtitle = true))
+        assertTrue(MpvOptions.isPictureSubtitle("hdmv_pgs_subtitle"))
+        assertEquals(false, MpvOptions.isPictureSubtitle("subrip"))
+        assertEquals(false, MpvOptions.isPictureSubtitle("ass"))
     }
 
     @Test

@@ -7,8 +7,22 @@ import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.muselee.harkplayer.log.AppLog
 import dev.jdtech.mpv.MPVLib
@@ -40,9 +54,12 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     private var fps = 0.0
     private var fileSize = 0L
     private var gamma = ""
-    /** This file plays with [MpvOptions.VO_DIRECT] (4K over 30 fps or HDR, no subtitle track). */
-    private var direct = false
-    private var hasSubs = false
+    /** This file plays with [MpvOptions.VO_DIRECT] (4K over 30 fps or HDR); mpv draws no subtitles then. */
+    private var direct by mutableStateOf(false)
+    /** The subtitle shown now is a picture (PGS/DVD), which only the OpenGL path can draw. */
+    private var pictureSub = false
+    /** Current subtitle line, drawn by the app while [direct]. */
+    private var subText by mutableStateOf("")
     private var surfaceOn = false
 
     override val engineName = "mpv"
@@ -111,6 +128,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
             "file-size" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
             "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
             "video-params/gamma" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
+            "sub-text" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
         ).forEach { (p, f) -> mpv.observeProperty(p, f) }
         applySpeed(speed)
         return true
@@ -143,12 +161,8 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         startMs = 0
         mpv.setPropertyBoolean("pause", false)
         // Each file decides again: back to the normal path until this one is known to be 4K / HDR.
-        hasSubs = false
-        if (direct) {
-            direct = false
-            mpv.setPropertyString("hwdec", MpvOptions.HWDEC)
-            if (surfaceOn) mpv.setPropertyString("vo", MpvOptions.VO)
-        }
+        pictureSub = false
+        undoDirect()
         mpv.command(arrayOf("loadfile", toMpvPath(urls[i])))
         onEpisodeStarted()
     }
@@ -223,6 +237,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
                 "file-size" -> fileSize = 0
                 "container-fps" -> fps = 0.0
                 "video-params/gamma" -> gamma = ""
+                "sub-text" -> { subText = ""; return@post }
                 else -> return@post
             }
             updateMediaInfo()
@@ -243,6 +258,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
 
     override fun eventProperty(property: String, value: String) {
         if (property == "video-params/gamma") main.post { gamma = value; updateMediaInfo() }
+        if (property == "sub-text") main.post { subText = value }
     }
 
     private fun updateMediaInfo() {
@@ -253,7 +269,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     /** Once the video is known to be 4K over 30 fps or HDR (and has no subtitle track), hand it straight to the screen. */
     private fun maybeDirect() {
         if (direct || !loaded || !::mpv.isInitialized) return
-        if (!MpvOptions.wantsDirect(vw.toInt(), fps, gamma, hasSubs)) return
+        if (!MpvOptions.wantsDirect(vw.toInt(), fps, gamma, pictureSub)) return
         direct = true
         AppLog.i("mpv", "4K/HDR：解码后直接上屏（不再经 GPU 调色）")
         runCatching {
@@ -263,9 +279,23 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         }.onFailure { AppLog.w("mpv", "直接上屏失败，继续用原方式：${it.message}") }
     }
 
-    private fun countSubtitleTracks(): Int {
-        val n = runCatching { mpv.getPropertyString("track-list/count") }.getOrNull()?.toIntOrNull() ?: return 0
-        return (0 until n).count { runCatching { mpv.getPropertyString("track-list/$it/type") }.getOrNull() == "sub" }
+    /** Back to the normal (OpenGL) path: next file, or a picture subtitle was picked. */
+    private fun undoDirect() {
+        if (!direct) return
+        direct = false
+        subText = ""
+        runCatching {
+            mpv.setPropertyString("hwdec", MpvOptions.HWDEC)
+            if (surfaceOn) mpv.setPropertyString("vo", MpvOptions.VO)
+        }
+    }
+
+    /** True when the selected subtitle track is a picture (PGS/DVD). */
+    private fun selectedSubIsPicture(): Boolean {
+        fun s(p: String) = runCatching { mpv.getPropertyString(p) }.getOrNull().orEmpty()
+        val n = s("track-list/count").toIntOrNull() ?: return false
+        return (0 until n).any { s("track-list/$it/type") == "sub" && s("track-list/$it/selected") == "yes" &&
+            MpvOptions.isPictureSubtitle(s("track-list/$it/codec")) }
     }
 
     override fun event(eventId: Int) {
@@ -273,7 +303,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
             main.post {
                 loaded = true; playing = !paused; error = null; buffering = false
-                hasSubs = countSubtitleTracks() > 0
+                pictureSub = selectedSubIsPicture()
                 maybeDirect()
             }
             PlayTiming.mark("mpv 打开文件")
@@ -376,14 +406,27 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         if (!::mpv.isInitialized) return
         mpv.command(arrayOf("cycle", "sub"))
         flash("已切换字幕")
+        // A picture subtitle can only be drawn on the normal path; a text one is drawn by the app on the direct path.
+        main.postDelayed({
+            pictureSub = selectedSubIsPicture()
+            if (pictureSub) undoDirect() else maybeDirect()
+        }, 300)
     }
 
     @Composable
     override fun VideoSurface(modifier: Modifier) {
-        AndroidView(
-            modifier = modifier,
-            factory = { ctx -> SurfaceView(ctx).apply { holder.addCallback(this@MpvPlayerActivity) } },
-        )
+        Box(modifier) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx -> SurfaceView(ctx).apply { holder.addCallback(this@MpvPlayerActivity) } },
+            )
+            // On the direct path mpv cannot draw subtitles, so the current line is drawn here (plain text, no ASS styling).
+            if (direct && subText.isNotBlank()) {
+                Text(subText, Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 28.dp),
+                    style = TextStyle(color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center,
+                        shadow = Shadow(Color.Black, blurRadius = 6f)))
+            }
+        }
     }
 
     override fun onDestroy() {
