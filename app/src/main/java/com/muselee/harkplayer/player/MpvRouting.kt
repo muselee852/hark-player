@@ -1,12 +1,15 @@
 package com.muselee.harkplayer.player
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 
 /** Decides from the real tracks of a source whether mpv should play it instead of ExoPlayer. */
 object MpvRouting {
     /** Returns why to switch, or null to stay on ExoPlayer. */
+    @OptIn(UnstableApi::class)
     fun reasonFor(tracks: Tracks): String? {
         for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
             // "Exceeds capabilities" (a 4K HEVC stream above the decoder's advertised level) still plays: the phone's
