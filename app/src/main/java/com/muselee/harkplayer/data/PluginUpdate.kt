@@ -13,14 +13,37 @@ import java.util.concurrent.atomic.AtomicInteger
  * One thing 一键更新插件 re-downloads (a plugin, a spider jar / js). Throws when it fails.
  * [key]: the [Site.key] it updates (`jar:<spec>` for a jar shared by several sites), for 更新此插件.
  */
-class UpdateTask(val name: String, val key: String = "", val run: suspend () -> Unit)
+class UpdateTask(val name: String, val key: String = "", val source: String = "", val run: suspend () -> Unit)
 
-/** [failed]: names of what could not be updated (its old copy is kept). */
-data class UpdateResult(val ok: Int, val failed: List<String>) {
+/**
+ * [failed]: names of what could not be updated (its old copy is kept).
+ * [plugins]: every plugin the subscriptions list, as (name, installed manifest id or null when never installed),
+ * so 设置 can say which of them the 插件 list does not show and why.
+ */
+data class UpdateResult(val ok: Int, val failed: List<String>, val plugins: List<Pair<String, String?>> = emptyList()) {
     val summary: String get() = "已更新 $ok 个，失败 ${failed.size} 个"
 }
 
 object PluginUpdate {
+    /**
+     * Plugins a subscription lists that the 插件 list ([shownKeys]) does not show, each with the reason in plain words.
+     * [removed]: site keys deleted on the 插件 page.
+     */
+    fun missing(plugins: List<Pair<String, String?>>, shownKeys: Set<String>, removed: Set<String>): List<Pair<String, String>> {
+        val seen = HashMap<String, String>()
+        return plugins.mapNotNull { (name, id) ->
+            if (id == null) return@mapNotNull name to "没装上（下载失败）"
+            seen[id]?.let { return@mapNotNull name to "和「$it」是同一个插件，只显示一个" }
+            seen[id] = name
+            val key = "plugin:$id"
+            when {
+                key in removed -> name to "你在插件页删过"
+                key !in shownKeys -> name to "装上了，但加载订阅时没出来（详见日志）"
+                else -> null
+            }
+        }
+    }
+
     /** Runs every task (at most [concurrency] at once); one failing never stops the others. */
     suspend fun runAll(tasks: List<UpdateTask>, concurrency: Int = 4, onDone: (Int) -> Unit = {}): UpdateResult = coroutineScope {
         val gate = Semaphore(concurrency.coerceAtLeast(1))

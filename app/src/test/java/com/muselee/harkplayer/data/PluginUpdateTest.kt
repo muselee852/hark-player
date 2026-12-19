@@ -48,4 +48,13 @@ class PluginUpdateTest {
         assertEquals("已更新 2 个，失败 1 个", r.summary)
         assertEquals(listOf(1, 2, 3), done)
     }
+
+    @Test
+    fun missingSaysWhyEachListedPluginIsNotShown() {
+        val plugins = listOf("A" to "com.a", "B" to "com.a", "C" to null, "D" to "com.d", "E" to "com.e", "F" to "com.f")
+        val m = PluginUpdate.missing(plugins, shownKeys = setOf("plugin:com.a", "plugin:com.f"), removed = setOf("plugin:com.d"))
+        assertEquals(listOf("B", "C", "D", "E"), m.map { it.first })
+        assertEquals("和「A」是同一个插件，只显示一个", m[0].second)
+        assertEquals("你在插件页删过", m[2].second)
+    }
 }

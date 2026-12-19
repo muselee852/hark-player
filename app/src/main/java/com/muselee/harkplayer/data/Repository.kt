@@ -81,7 +81,8 @@ class Repository(private val fetch: suspend (String) -> String = Http::get) {
         Spiders.reset()
         Plugins.reset()
         if (only != null) return if (tasks.isEmpty()) UpdateResult(0, listOf(only.name)) else r
-        return UpdateResult(r.ok + urls.size - failedSubs.size, failedSubs + r.failed)
+        // ok counts plugins / spiders only (the subscription file itself is not a plugin).
+        return UpdateResult(r.ok, failedSubs + r.failed, tasks.filter { it.source.isNotEmpty() }.map { it.name to Plugins.sourceId(it.source) })
     }
 
     suspend fun categories(site: Site): VodPage = when {

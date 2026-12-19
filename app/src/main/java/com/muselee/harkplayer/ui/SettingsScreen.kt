@@ -53,6 +53,11 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     val subs = Settings.urls(state.subscriptionUrl).size
     val sites = state.config?.sites.orEmpty().filterNot { it.key in state.removed }
     val u = state.update
+    // 一键更新插件 just ran: subscription plugins the 插件 list does not show, and why (user 12-19: "29 个只装上 27").
+    val missing = remember(u.result, sites, state.removed) {
+        com.muselee.harkplayer.data.PluginUpdate.missing(u.result?.plugins.orEmpty(), sites.map { it.key }.toSet(), state.removed)
+    }
+    var showMissing by remember { mutableStateOf(false) }
     val tasks by com.muselee.harkplayer.download.DownloadCenter.tasks.collectAsState()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -68,6 +73,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
                     Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (u.result?.failed?.isNotEmpty() == true) TextButton(onClick = { showFailed = true }) { Text("查看失败", style = MaterialTheme.typography.labelSmall) }
+                    if (missing.isNotEmpty()) TextButton(onClick = { showMissing = true }) { Text("${missing.size} 个没显示", style = MaterialTheme.typography.labelSmall) }
                 }
             }
         }
@@ -89,6 +95,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
     if (showFailed) AlertDialog(onDismissRequest = { showFailed = false }, title = { Text("更新失败的插件") },
         text = { Text(u.result?.failed.orEmpty().joinToString("\n") + "\n\n它们继续使用旧版本。") },
         confirmButton = { TextButton(onClick = { showFailed = false }) { Text("知道了") } })
+    if (showMissing) AlertDialog(onDismissRequest = { showMissing = false }, title = { Text("没显示的插件") },
+        text = { Text(missing.joinToString("\n") { "${it.first}：${it.second}" }) },
+        confirmButton = { TextButton(onClick = { showMissing = false }) { Text("知道了") } },
+        dismissButton = if (missing.any { it.second == "你在插件页删过" }) ({ TextButton(onClick = { showMissing = false; vm.restoreRemoved() }) { Text("恢复删过的") } }) else null)
 }
 
 /** 我的订阅: the subscription urls; add / edit / delete, then 保存并加载. */
