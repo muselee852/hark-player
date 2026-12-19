@@ -290,6 +290,18 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         }
     }
 
+    /** Selects a Chinese subtitle when mpv's language-tag pick landed on another one; logs the track list. */
+    private fun pickChineseSub() {
+        fun s(p: String) = runCatching { mpv.getPropertyString(p) }.getOrNull().orEmpty()
+        val n = s("track-list/count").toIntOrNull() ?: return
+        val subs = (0 until n).filter { s("track-list/$it/type") == "sub" }.map {
+            MpvOptions.SubTrack(s("track-list/$it/id"), s("track-list/$it/lang"), s("track-list/$it/title"), s("track-list/$it/selected") == "yes")
+        }
+        if (subs.isEmpty()) return
+        AppLog.i("mpv", "字幕：" + subs.joinToString("；") { "${it.id} ${it.lang.ifEmpty { "无语言" }} ${it.title}${if (it.selected) "（当前）" else ""}" })
+        MpvOptions.chineseSubToSelect(subs)?.let { id -> runCatching { mpv.setPropertyString("sid", id) }; AppLog.i("mpv", "改用中文字幕 $id") }
+    }
+
     /** True when the selected subtitle track is a picture (PGS/DVD). */
     private fun selectedSubIsPicture(): Boolean {
         fun s(p: String) = runCatching { mpv.getPropertyString(p) }.getOrNull().orEmpty()
@@ -303,6 +315,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
             main.post {
                 loaded = true; playing = !paused; error = null; buffering = false
+                pickChineseSub()
                 pictureSub = selectedSubIsPicture()
                 maybeDirect()
             }

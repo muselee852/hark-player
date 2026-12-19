@@ -47,6 +47,22 @@ object MpvOptions {
         hdrScreen && !pictureSubtitle && (gamma == "pq" || gamma == "hlg")
 
     /** Subtitle codecs that are pictures, not text (cannot be shown from mpv's sub-text). */
+    /** One subtitle track as mpv lists it. */
+    data class SubTrack(val id: String, val lang: String, val title: String, val selected: Boolean)
+
+    private val zhLang = Regex("^(chi|zho|zh|chs|cht|zh-.*|cmn|yue)$", RegexOption.IGNORE_CASE)
+    private val zhTitle = Regex("中|简|繁|國|国语|chs|cht|chinese|mandarin|cantonese", RegexOption.IGNORE_CASE)
+
+    /**
+     * mpv picks by language tag (slang); many files leave the Chinese track untagged, so English won (user 12-19,
+     * 国宝). When the selected track is not Chinese, pick the first track tagged or titled Chinese; null = keep.
+     */
+    fun chineseSubToSelect(tracks: List<SubTrack>): String? {
+        fun zh(t: SubTrack) = zhLang.matches(t.lang) || zhTitle.containsMatchIn(t.title)
+        if (tracks.any { it.selected && zh(it) }) return null
+        return tracks.firstOrNull { zhLang.matches(it.lang) }?.id ?: tracks.firstOrNull { zhTitle.containsMatchIn(it.title) }?.id
+    }
+
     fun isPictureSubtitle(codec: String): Boolean = codec in setOf("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 
     fun nextSpeed(current: Double): Double {
