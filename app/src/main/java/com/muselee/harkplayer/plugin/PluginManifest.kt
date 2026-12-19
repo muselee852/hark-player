@@ -119,7 +119,7 @@ data class PluginManifest(
 data class PluginBundle(val manifest: PluginManifest, val source: String, val raw: String)
 
 /** One plugin listed in a subscription; [manifest] is absolute. */
-data class PluginEntry(val id: String, val name: String, val manifest: String, val type: String?, val adult: Boolean)
+data class PluginEntry(val id: String, val name: String, val manifest: String, val type: String?, val adult: Boolean, val version: String? = null)
 
 /** MacCMS collection site listed in a subscription's `cms` array. */
 data class CmsEntry(val name: String, val api: String, val adult: Boolean)
@@ -141,7 +141,7 @@ object PluginFormat {
     fun parseSubscription(o: JsonObject, baseUrl: String): PluginSubscription {
         val plugins = (o["plugins"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { e ->
             val m = e.str("manifest") ?: return@mapNotNull null
-            PluginEntry(e.str("id") ?: m, e.str("name") ?: e.str("id") ?: m, resolve(baseUrl, m), e.str("type"), e.bool("adult"))
+            PluginEntry(e.str("id") ?: m, e.str("name") ?: e.str("id") ?: m, resolve(baseUrl, m), e.str("type"), e.bool("adult"), e.str("version"))
         }
         val cms = (o["cms"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { e ->
             val api = e.str("api") ?: return@mapNotNull null

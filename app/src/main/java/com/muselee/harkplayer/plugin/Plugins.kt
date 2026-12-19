@@ -63,7 +63,13 @@ object Plugins {
         val o = runCatching { PluginFormat.json.parseToJsonElement(raw.trim().removePrefix("\uFEFF")) as? JsonObject }.getOrNull() ?: return emptyList()
         return when (PluginFormat.detect(o)) {
             PluginFormat.Kind.SUBSCRIPTION -> PluginFormat.parseSubscription(o, url).plugins
-                .map { e -> com.muselee.harkplayer.data.UpdateTask(e.name, "plugin:${e.id}", e.manifest) { installFrom(e.manifest, fetch) } }
+                .map { e ->
+                    com.muselee.harkplayer.data.UpdateTask(e.name, "plugin:${e.id}", e.manifest) {
+                        // Same version as the installed copy: nothing to download (user 12-19: 一键更新太慢).
+                        if (e.version != null && manifest(e.id)?.version == e.version) return@UpdateTask
+                        installFrom(e.manifest, fetch)
+                    }
+                }
             PluginFormat.Kind.BUNDLE, PluginFormat.Kind.MANIFEST ->
                 listOf(com.muselee.harkplayer.data.UpdateTask(url.substringAfterLast('/').take(40), "url:$url") { installFrom(url) { if (it == url) raw else fetch(it) } })
             else -> emptyList()

@@ -45,7 +45,7 @@ object PluginUpdate {
     }
 
     /** Runs every task (at most [concurrency] at once); one failing never stops the others. */
-    suspend fun runAll(tasks: List<UpdateTask>, concurrency: Int = 4, onDone: (Int) -> Unit = {}): UpdateResult = coroutineScope {
+    suspend fun runAll(tasks: List<UpdateTask>, concurrency: Int = 8, onDone: (Int) -> Unit = {}): UpdateResult = coroutineScope {
         val gate = Semaphore(concurrency.coerceAtLeast(1))
         val done = AtomicInteger()
         val results = tasks.map { t ->

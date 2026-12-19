@@ -637,7 +637,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val time = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date())
                 if (only == null) settings.setLastUpdate("$time · ${r.summary}")
                 _state.update { it.copy(update = UpdateUi(result = r), message = r.summary) }
-                loadSubscription(st.subscriptionUrl, save = false)
+                // Quiet: keep showing what is on screen; it redraws only if the subscription changed.
+                loadSubscription(st.subscriptionUrl, save = false, quiet = true)
             }.onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(update = UpdateUi(), message = "更新失败：${e.message}") }
