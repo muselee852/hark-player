@@ -120,9 +120,9 @@ fun DetailScreen(vod: Vod, loading: Boolean, vm: MainViewModel, modifier: Modifi
 
 /** Intro (plain [text]) folded to 3 lines with 展开 / 收起; [key] resets the fold for another show. */
 @Composable
-internal fun Intro(text: String, key: Any) {
+internal fun Intro(text: String, key: Any, startOpen: Boolean = false) {
     if (text.isEmpty()) return
-    var open by remember(key) { mutableStateOf(false) }
+    var open by remember(key) { mutableStateOf(startOpen) }
     Column {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)

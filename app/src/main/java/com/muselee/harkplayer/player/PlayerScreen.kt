@@ -6,10 +6,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -122,6 +125,7 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
         when {
             a.locked -> { controls = true; a.flash("屏幕已锁定，点左侧锁解锁") }
             panel -> panel = false
+            a.shortDrama -> a.finish()
             fullscreen && (a.portraitCapable || a.portraitFull) -> a.toggleOrientation(fullscreen = true)
             else -> a.finish()
         }
@@ -149,6 +153,7 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
                     SkipChip(a, Modifier.align(Alignment.BottomStart)
                         .then(if (fullscreen) Modifier.safeDrawingPadding() else Modifier)
                         .padding(start = 16.dp, bottom = if (fullscreen) 96.dp else 48.dp))
+                    if (a.shortDrama) Fade(!controls && !panel, Modifier.align(Alignment.BottomStart)) { ShortDramaInfo(a) { panel = true } }
                     a.indicator?.let { IndicatorPill(it, Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 40.dp)) }
                     if (showInfo) InfoBox(a.info, Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp))
                 }
@@ -161,7 +166,13 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
         }
         if (fullscreen && !a.pip) {
             if (panel) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = false })
-            AnimatedVisibility(panel, enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
+            if (a.shortDrama) AnimatedVisibility(panel, enter = slideInVertically { it }, exit = slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter)) {
+                Column(Modifier.fillMaxWidth().fillMaxHeight(0.55f).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(PanelBg).safeDrawingPadding().padding(16.dp)) {
+                    EpisodeContent(a, dark = true, onPicked = { panel = false })
+                }
+            } else AnimatedVisibility(panel, enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
                 modifier = Modifier.align(Alignment.CenterEnd)) {
                 Column(Modifier.width(360.dp).fillMaxHeight().background(PanelBg).safeDrawingPadding().padding(16.dp)) {
                     EpisodeContent(a, dark = true, onPicked = { panel = false })
@@ -198,13 +209,23 @@ private fun BoxScope.GestureLayer(a: BasePlayerActivity, fullscreen: Boolean, on
                     onPress = { tryAwaitRelease(); a.endBoost() },
                 )
             }
-            .pointerInput(a.locked, fullscreen) {
+            .pointerInput(a.locked, fullscreen, a.shortDrama) {
                 detectDragGestures(
                     onDragStart = { o ->
                         start = o; total = Offset.Zero; kind = GestureKind.PENDING
                         startPos = a.positionMs; seekTarget = a.positionMs
                     },
                     onDragEnd = {
+                        if (a.shortDrama && (kind == GestureKind.BRIGHTNESS || kind == GestureKind.VOLUME)) {
+                            // Short drama: swipe up = next episode, down = previous (like 红果), no brightness / volume.
+                            val far = size.height * 0.12f
+                            when {
+                                total.y < -far -> if (a.hasNext()) a.nextEpisode() else a.flash("已经是最后一集")
+                                total.y > far -> if (a.nav.episode > 0) a.previousEpisode() else a.flash("已经是第一集")
+                            }
+                            kind = GestureKind.PENDING
+                            return@detectDragGestures
+                        }
                         if (kind == GestureKind.SEEK) { a.seekTo(seekTarget); a.indicator = null }
                         if (kind == GestureKind.BRIGHTNESS || kind == GestureKind.VOLUME) a.flash(a.indicator?.text.orEmpty())
                         kind = GestureKind.PENDING
@@ -230,8 +251,8 @@ private fun BoxScope.GestureLayer(a: BasePlayerActivity, fullscreen: Boolean, on
                                     "${formatTime(seekTarget)} / ${formatTime(a.durationMs)}   ${if (d >= 0) "+" else "-"}${kotlin.math.abs(d)}秒",
                                     if (a.durationMs > 0) seekTarget.toFloat() / a.durationMs else null)
                             }
-                            GestureKind.BRIGHTNESS -> a.setBrightness(GestureMath.level(startLevel, -total.y, h))
-                            GestureKind.VOLUME -> a.setVolume(GestureMath.level(startLevel, -total.y, h))
+                            GestureKind.BRIGHTNESS -> if (!a.shortDrama) a.setBrightness(GestureMath.level(startLevel, -total.y, h))
+                            GestureKind.VOLUME -> if (!a.shortDrama) a.setVolume(GestureMath.level(startLevel, -total.y, h))
                             else -> {}
                         }
                     },
@@ -252,7 +273,7 @@ private fun Controls(
                 .then(if (fullscreen) Modifier.safeDrawingPadding() else Modifier).padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { if (fullscreen && a.portraitCapable) a.toggleOrientation(true) else a.finish() }) {
+            IconButton(onClick = { if (fullscreen && a.portraitCapable && !a.shortDrama) a.toggleOrientation(true) else a.finish() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = OnVideo)
             }
             Column(Modifier.weight(1f)) {
@@ -272,7 +293,8 @@ private fun Controls(
         }
 
         // ---- center play / pause: shown whenever the controls are up, playing or paused (user 12-18) ----
-        run {
+        // Not while loading: the pause button sat on top of the spinner (user 12-19 recording).
+        if (!a.buffering || a.error != null) {
             IconButton(onClick = { a.togglePlay(); poke() },
                 modifier = Modifier.align(Alignment.Center).size(if (fullscreen) 64.dp else 52.dp).clip(CircleShape).background(Scrim)) {
                 Icon(if (a.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (a.playing) "暂停" else "播放",
@@ -327,7 +349,7 @@ private fun Controls(
                 }
             }
         }
-        if (fullscreen) {
+        if (fullscreen && !a.shortDrama) {
             IconButton(onClick = { a.toggleOrientation(fullscreen = true) },
                 modifier = Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 12.dp).clip(CircleShape).background(Scrim)) {
                 Icon(Icons.Filled.FullscreenExit, "竖屏", tint = OnVideo)
@@ -555,3 +577,16 @@ private fun EpisodeContent(a: BasePlayerActivity, dark: Boolean, onPicked: () ->
     }
 }
 
+
+/** Short drama, controls hidden: title and "第 N 集 · 共 M 集  选集" at the bottom left, over the picture. */
+@Composable
+private fun ShortDramaInfo(a: BasePlayerActivity, onEpisodes: () -> Unit) {
+    val nav = a.nav
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Scrim)))
+        .safeDrawingPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 20.dp)) {
+        Text((PlaybackSession.info?.name ?: a.videoTitle).ifBlank { a.episodeTitle }, color = OnVideo, fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (nav.episodes.size > 1) Text("第 ${nav.episode + 1} 集 · 共 ${nav.episodes.size} 集  选集 ›", color = OnVideoMuted, fontSize = 14.sp,
+            modifier = Modifier.padding(top = 6.dp).clip(MaterialTheme.shapes.small).clickable { onEpisodes() }.padding(vertical = 6.dp))
+    }
+}

@@ -379,7 +379,14 @@ abstract class BasePlayerActivity : ComponentActivity() {
         if (vertical == verticalVideo) return
         verticalVideo = vertical
         if (!vertical) portraitFull = false
+        // A vertical video fills the whole screen at once, like short-drama apps (user 12-19: "像红果一样整屏竖播").
+        else if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) portraitFull = true
     }
+
+    /** Vertical video filling the screen: title and 选集 float over it, swipe up / down for the next / previous episode. */
+    val shortDrama get() = portraitFull && verticalVideo
+
+    fun previousEpisode() { if (nav.episode > 0) selectEpisode(nav.episode - 1) }
 
     fun flash(text: String) {
         indicator = Indicator(text)

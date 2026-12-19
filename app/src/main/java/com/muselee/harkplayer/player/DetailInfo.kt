@@ -21,6 +21,28 @@ data class DetailInfo(
             (tags + (if (episodes > 1) "${episodes}集" else "") + remarks)
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
 
+        /**
+         * The one grey line under the title (user 12-19: "1080P 2.9GB" was printed three times, in separate grey
+         * lines): [mediaInfo] ("4K 50帧 26GB"), then 类型/年份/地区, N集, 备注, and a tag-like [intro] that is too
+         * short to be a real 简介. A part whose words all appear in an earlier part is dropped.
+         */
+        fun infoLine(mediaInfo: String, tags: List<String>, episodes: Int, remarks: String, intro: String): String {
+            val parts = (listOf(mediaInfo) + tags + (if (episodes > 1) "${episodes}集" else "") + remarks +
+                (if (isTagLike(intro)) intro else "")).flatMap { it.split('·') }.map { it.trim() }.filter { it.isNotEmpty() }
+            val kept = ArrayList<String>()
+            for (p in parts) {
+                val seen = kept.flatMap { words(it) }.toSet()
+                val mine = words(p)
+                if (mine.isNotEmpty() && !seen.containsAll(mine)) kept += p
+            }
+            return kept.joinToString(" · ")
+        }
+
+        /** A real 简介 is a sentence; a few words like "漫画 共6集" are only tags. */
+        fun isTagLike(intro: String) = intro.isNotBlank() && intro.trim().length <= 15
+
+        private fun words(s: String) = s.lowercase().split(Regex("[\\s·|/,，、]+")).filter { it.isNotEmpty() }
+
         /** Intro as plain text: tags stripped, &nbsp; and runs of blank space collapsed. */
         fun cleanIntro(html: String): String =
             html.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").replace(Regex("[ \\t]+"), " ").trim()

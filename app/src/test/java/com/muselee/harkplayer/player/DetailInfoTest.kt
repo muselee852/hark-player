@@ -37,4 +37,13 @@ class DetailInfoTest {
     @Test fun introDropsHtml() {
         assertEquals("第一行 好看", DetailInfo.cleanIntro("<p>第一行&nbsp;&nbsp;<b>好看</b></p>"))
     }
+
+    @Test fun infoLineShowsEachFactOnce() {
+        // 12-19 recording: "1080P 2.9GB" printed under the title, in 备注 and again; "64MB" / "6集" / "漫画 共6集" repeated.
+        assertEquals("1080P 2.9GB · 电影 · 2026", DetailInfo.infoLine("1080P 2.9GB", listOf("电影", "2026"), 1, "1080P 2.9GB", ""))
+        assertEquals("64MB · 6集 · 12个文件 · 漫画 共6集",
+            DetailInfo.infoLine("64MB", emptyList(), 6, "6集 · 12个文件", "漫画 共6集"))
+        // A real 简介 stays in its own block, not in the grey line.
+        assertEquals("4K", DetailInfo.infoLine("4K", emptyList(), 1, "", "一个关于小偷在纽约最后一次作案的故事，节奏紧凑。"))
+    }
 }
