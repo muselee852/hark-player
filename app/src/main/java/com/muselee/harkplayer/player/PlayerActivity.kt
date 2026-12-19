@@ -73,7 +73,7 @@ class PlayerActivity : BasePlayerActivity() {
     private fun buildPlayer(): ExoPlayer {
         // Hardware decoders first (MediaCodec), FFmpeg software decoder as fallback for formats the phone lacks
         // (DTS, TrueHD, AC3/EAC3 on many phones, etc.).
-        val renderers = DefaultRenderersFactory(this)
+        val renderers = DvBaseLayer.RenderersFactory(this) // Dolby Vision 7 → hardware HEVC base layer
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
