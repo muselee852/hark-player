@@ -458,11 +458,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingResumeMs = 0L
     private fun takeResume(): Long = pendingResumeMs.also { pendingResumeMs = 0 }
 
+    /** The next episode, made ready ~2 minutes before the current one ends (stream found, first bytes cached). */
+    private val nextReady = com.muselee.harkplayer.player.PrefetchSlot<com.muselee.harkplayer.player.PluginPlayback.Ready>()
+    private fun episodeKey(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) = "${vod.siteKey}|${vod.id}|${source.name}|$index"
+
+    /** Finds an episode's stream in the background without opening a player; [playPlugin] / [playSpider] use it when it is ready. */
+    private fun prefetchEpisode(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
+        val key = episodeKey(vod, source, index)
+        if (nextReady.has(key)) return
+        val ep = source.episodes.getOrNull(index) ?: return
+        val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
+        val site = siteOf(vod)
+        viewModelScope.launch {
+            runCatching {
+                val pluginId = vod.pluginId
+                val ready = when {
+                    pluginId != null -> {
+                        val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
+                        else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                        com.muselee.harkplayer.player.PluginPlayback.prepare(title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
+                    }
+                    site != null && site.isSpider -> {
+                        // Only a plain stream can be made ready; sniffing and the spider's own proxy open as before.
+                        val t = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())
+                        if (t !is com.muselee.harkplayer.spider.PlayTarget.Direct || t.url.startsWith("http://127.0.0.1")) return@runCatching
+                        com.muselee.harkplayer.player.PluginPlayback.prepare(title,
+                            com.muselee.harkplayer.plugin.PluginStream(title, t.url, com.muselee.harkplayer.plugin.PluginVideo.format("", t.url), t.headers, null, emptyList()),
+                            null, trusted = true)
+                    }
+                    else -> return@runCatching
+                }
+                nextReady.put(key, ready)
+                com.muselee.harkplayer.player.PluginPlayback.warm(ready)
+                com.muselee.harkplayer.log.AppLog.i("Play", "已提前准备好下一集：$title")
+            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) com.muselee.harkplayer.log.AppLog.w("Play", "提前准备下一集失败（到时照常取流）：${e.message}") }
+        }
+    }
+
     /** Asks the plugin for the episode's stream, then plays it. */
     fun playPlugin(context: android.content.Context, vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val pluginId = vod.pluginId ?: return
         val ep = source.episodes.getOrNull(index) ?: return
         val openId = com.muselee.harkplayer.player.PlaybackSession.currentId
+        nextReady.take(episodeKey(vod, source, index))?.let { ready ->
+            com.muselee.harkplayer.player.PlayTiming.mark("用提前准备好的下一集")
+            com.muselee.harkplayer.player.PluginPlayback.launch(context, ready, takeResume()); return
+        }
         viewModelScope.launch {
             runCatching {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
@@ -493,6 +534,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.muselee.harkplayer.player.PlaybackSession.begin(vod.name,
             vod.sources.map { com.muselee.harkplayer.player.PlaybackSession.Line(it.name, it.episodes.map { e -> e.name }) },
             vod.sources.indexOf(source).coerceAtLeast(0), index) { ctx, l, e -> vod.sources.getOrNull(l)?.let { playEpisode(ctx, vod, it, e) } }
+        com.muselee.harkplayer.player.PlaybackSession.prefetcher = { l, e -> vod.sources.getOrNull(l)?.let { prefetchEpisode(vod, it, e) } }
         when {
             vod.pluginId != null -> playPlugin(context, vod, source, index)
             site != null && site.isSpider -> playSpider(context, site, vod, source, index)
@@ -504,6 +546,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ep = source.episodes.getOrNull(index) ?: return
         val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
         val openId = com.muselee.harkplayer.player.PlaybackSession.currentId
+        nextReady.take(episodeKey(vod, source, index))?.let { ready ->
+            com.muselee.harkplayer.player.PlayTiming.mark("用提前准备好的下一集")
+            com.muselee.harkplayer.player.PluginPlayback.launch(context, ready, takeResume()); return
+        }
         viewModelScope.launch {
             runCatching {
                 val target = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())

@@ -25,6 +25,16 @@ class PlayerLogicTest {
         assertFalse(SkipLogic.atOutro(positionMs = 1000, durationMs = 100_000, outroMs = 200_000)) // outro longer than video
     }
 
+    @Test fun nextEpisodeIsFetchedTwoMinutesBeforeHandover() {
+        val dur = 45 * 60_000L
+        assertFalse(SkipLogic.nearHandover(positionMs = dur - 121_000, durationMs = dur, outroMs = 0))
+        assertTrue(SkipLogic.nearHandover(positionMs = dur - 120_000, durationMs = dur, outroMs = 0))
+        // With a saved outro the handover is at the outro (dur - 90 s), so fetching starts 2 minutes before it.
+        assertFalse(SkipLogic.nearHandover(positionMs = dur - 211_000, durationMs = dur, outroMs = 90_000))
+        assertTrue(SkipLogic.nearHandover(positionMs = dur - 210_000, durationMs = dur, outroMs = 90_000))
+        assertFalse(SkipLogic.nearHandover(positionMs = 5000, durationMs = 0, outroMs = 0)) // live / unknown length
+    }
+
     @Test fun markingIntroAndOutroFromPosition() {
         assertEquals(SkipRule(83_000, 0), SkipRule().markIntro(83_400))
         assertEquals(SkipRule(0, 120_000), SkipRule().markOutro(positionMs = 2_580_000, durationMs = 2_700_000))

@@ -23,7 +23,21 @@ import okhttp3.Request
 object PluginPlayback {
     /** [trusted]: a TVBox spider's stream (no idj1 sandbox; LAN addresses such as a home media server are fine). */
     /** [startMs]: resume position from 观看历史. */
-    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false, startMs: Long = 0) {
+    suspend fun play(context: Context, title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false, startMs: Long = 0) =
+        launch(context, prepare(title, stream, manifest, trusted), startMs)
+
+    /** What [play] hands to the player. Worked out by [prepare] without opening anything, so the next episode can be ready ahead. */
+    class Ready(val name: String, val title: String, val url: String, val mpv: Boolean, val headers: Map<String, String>)
+
+    fun launch(context: Context, r: Ready, startMs: Long = 0) =
+        PlayerLauncher.playlist(context, r.name, listOf(r.title), listOf(r.url), 0, mpv = r.mpv, headers = r.headers, startMs = startMs)
+
+    /** Fetches the first bytes of a proxied stream into the cache (no-op for streams played directly). */
+    suspend fun warm(r: Ready) = withContext(Dispatchers.IO) {
+        if (r.url.startsWith("http://127.0.0.1")) ParallelProxy.get(Http.client).warm(r.url)
+    }
+
+    suspend fun prepare(title: String, stream: PluginStream, manifest: PluginManifest?, trusted: Boolean = false): Ready {
         val url = stream.url.toHttpUrlOrNull() ?: throw PluginException("E_PARSE", "播放地址无效")
         val tag = if (trusted) "Spider" else "Plugin:${manifest?.name.orEmpty()}"
         if (!trusted) withContext(Dispatchers.IO) {
@@ -41,21 +55,19 @@ object PluginPlayback {
         if (stream.format == "hls") {
             // ExoPlayer recognises HLS by the url; without an .m3u8 hint mpv probes the content instead.
             val exo = MediaTypes.guess(stream.url) == androidx.media3.common.MimeTypes.APPLICATION_M3U8
-            PlayerLauncher.playlist(context, name, listOf(name), listOf(stream.url), 0, mpv = !exo, headers = stream.headers, startMs = startMs)
-            return
+            return Ready(name, name, stream.url, !exo, stream.headers)
         }
         val range = withContext(Dispatchers.IO) { runCatching { rangeProbe(stream) }.getOrNull() }
         PlayTiming.mark("检查分段请求")
         val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
         if (range == null) {
             AppLog.i(tag, "服务器不支持分段请求，直接播放")
-            PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(stream.url), 0, mpv = mpv, headers = stream.headers, startMs = startMs)
-            return
+            return Ready(name, typeHint, stream.url, mpv, stream.headers)
         }
         // The size from this check is reused, so the proxy does not ask the server a second time before the first bytes.
         val local = ParallelProxy.get(Http.client).register(stream.url, stream.headers, HttpSource(stream.url, stream.headers), name,
             QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30, knownSize = range.first, contentType = range.second)
-        PlayerLauncher.playlist(context, name, listOf(typeHint), listOf(local), 0, mpv = mpv, startMs = startMs)
+        return Ready(name, typeHint, local, mpv, emptyMap())
     }
 
     /** Whole size and Content-Type when the server answers a Range request (206 with a total), else null. */

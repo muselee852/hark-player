@@ -80,6 +80,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     private var outroDone = false
     private var pausedByStop = false
     private var lastProgressAt = 0L
+    /** The next episode was asked to get ready (once per episode). */
+    private var nextPrefetched = false
     private var indicatorJob: Job? = null
     private var promptJob: Job? = null
     private var switchJob: Job? = null
@@ -152,6 +154,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     protected fun onEpisodeStarted() {
         introChecked = false
         outroDone = false
+        nextPrefetched = false
         skipPrompt = null
         error = null
         switching = null
@@ -180,6 +183,12 @@ abstract class BasePlayerActivity : ComponentActivity() {
             if (dur > 0) introChecked = true
             if (p == SkipPrompt.OUTRO) outroDone = true
             if (p != null) showSkipPrompt(p)
+        }
+        // ~2 minutes before the hand-over, fetch the next episode's stream so 自动下一集 starts at once.
+        // Not for a list the player already holds in full (it switches by itself).
+        if (playing && !nextPrefetched && sessionMode && hasNext() && SkipLogic.nearHandover(pos, dur, skip.outroMs)) {
+            nextPrefetched = true
+            if (!(internalTitles.size == nav.episodes.size && internalTitles.size > 1)) PlaybackSession.prefetch(nav.line, nav.episode + 1)
         }
         if (sleep.expired(System.currentTimeMillis())) {
             sleep = SleepTimer.OFF; onSleepChanged()

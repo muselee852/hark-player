@@ -38,6 +38,16 @@ object SkipLogic {
         !outroAsked && hasNext && atOutro(positionMs, durationMs, rule.outroMs) -> SkipPrompt.OUTRO
         else -> null
     }
+
+    /** How long before the episode ends (or its saved outro starts) the next episode's stream is fetched in the background. */
+    const val PREFETCH_LEAD_MS = 120_000L
+
+    /** True once playback is within [PREFETCH_LEAD_MS] of where this episode will hand over to the next one. */
+    fun nearHandover(positionMs: Long, durationMs: Long, outroMs: Long): Boolean {
+        if (durationMs <= 0) return false
+        val end = if (outroMs in 1 until durationMs) durationMs - outroMs else durationMs
+        return positionMs >= end - PREFETCH_LEAD_MS
+    }
 }
 
 enum class SkipPrompt(val label: String) { INTRO("跳过片头"), OUTRO("跳过片尾 · 下一集") }

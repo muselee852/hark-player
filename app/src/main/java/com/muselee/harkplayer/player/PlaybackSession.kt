@@ -43,7 +43,7 @@ object PlaybackSession {
         this.onFavorite = onFavorite
         this.onChangeSource = onChangeSource
         this.restart = restart
-        lines = emptyList(); line = 0; episode = 0; opener = null; vodName = info.name
+        lines = emptyList(); line = 0; episode = 0; opener = null; prefetcher = null; vodName = info.name
         failure = null; dismissed = false
         return ++openId
     }
@@ -95,6 +95,13 @@ object PlaybackSession {
         failure = null
         o(context, line, episode)
         return true
+    }
+
+    /** Set by the detail screen with [begin]: makes an episode ready ahead (the player calls [prefetch] near the end). */
+    var prefetcher: ((Int, Int) -> Unit)? = null
+
+    fun prefetch(line: Int, episode: Int) {
+        if (lines.getOrNull(line)?.episodes?.getOrNull(episode) != null) prefetcher?.invoke(line, episode)
     }
 
     /** Native playlist moved on by itself (ExoPlayer with a full episode list). */

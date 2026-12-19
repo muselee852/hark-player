@@ -122,6 +122,19 @@ class ParallelProxy(
         }
     }
 
+    /**
+     * Downloads the first chunk of a registered stream into the playback cache before any player asks for it
+     * (the next episode, made ready ahead). Starts no read-ahead, so the episode playing now keeps the line.
+     */
+    fun warm(localUrl: String) {
+        val up = streams[localUrl.substringAfter("/s/", "")] ?: return
+        if (up.size < 0) probe(up)
+        if (up.entry == null && up.source != null) up.entry = runCatching { BlockCache.entry(up.source, up.name, up.size) }.getOrNull()
+        if (up.entry == null || up.size <= 0) return
+        val (a, b) = planChunks(0, up.size - 1, up.tuning.chunk).first()
+        fetch(up, a, b)
+    }
+
     /** Cache keys of streams currently being played; never evicted. */
     private fun activeKeys(): Set<String> = streams.values.mapNotNull { it.source?.key }.toSet()
 
