@@ -27,6 +27,10 @@ object MpvOptions {
         "demuxer-max-bytes" to "512MiB",
         "demuxer-max-back-bytes" to "64MiB",
         "demuxer-readahead-secs" to "30",
+        // After running dry, wait for 15 s of video before playing on (mpv's default is 1 s, which plays a second
+        // and stalls again on a slow source — user 12-19, 国宝 on mpv). Same as ExoPlayer's 15 s since 0.8.19.
+        "cache-pause" to "yes",
+        "cache-pause-wait" to "15",
         "video-sync" to "audio",
         "framedrop" to "vo",
         "tls-verify" to "no",
