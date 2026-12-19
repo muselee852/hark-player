@@ -18,6 +18,7 @@ class HarkApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        com.muselee.harkplayer.ui.CoverImages.install(this)
         BlockCache.init(getExternalFilesDir(null) ?: filesDir)
         DownloadCenter.init(this)
         PikPak.init(this)

@@ -61,7 +61,7 @@ object PluginVideo {
         if (type == "live" && sources.isEmpty() && children.isEmpty()) sources += PlaySource("直播", listOf(Episode(o.s("title").ifEmpty { "播放" }, "", playId = id)))
         val more = listMode && (o["hasMore"] as? JsonPrimitive)?.contentOrNull == "true"
         return Vod(
-            id = id, name = o.s("title"), pic = url(o.s("cover")).orEmpty(), content = text.toString(),
+            id = id, name = o.s("title"), pic = cover(o), content = text.toString(),
             sources = sources, pluginId = pluginId, picHeaders = headers(o["coverHeaders"]), children = children,
             nextPage = if (more) (o["nextPage"] as? JsonPrimitive)?.intOrNull ?: (page + 1) else null,
             nextCursor = if (more) o.s("nextCursor").ifEmpty { o.s("cursor") }.ifEmpty { null } else null,
@@ -97,7 +97,7 @@ object PluginVideo {
     private fun items(v: JsonElement?, pluginId: String): List<Vod> = objs(v).mapNotNull { it ->
         val id = it.s("id"); val title = it.s("title")
         if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
-        Vod(id = id, name = title, pic = url(it.s("cover")).orEmpty(), remarks = it.s("remarks"), content = it.s("desc"),
+        Vod(id = id, name = title, pic = cover(it), remarks = it.s("remarks"), content = it.s("desc"),
             pluginId = pluginId, picHeaders = headers(it["coverHeaders"]))
     }.distinctBy { it.id }
 
@@ -106,6 +106,13 @@ object PluginVideo {
         .filter { (k, value) -> k.isNotBlank() && !k.equals("Host", true) && value.none { c -> c < ' ' } }
 
     private fun url(s: String) = s.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
+    /** `cover`, marked for decryption when the plugin declares an aes `coverTransform` (encrypted image files). */
+    private fun cover(o: JsonObject): String {
+        val u = url(o.s("cover")).orEmpty()
+        val t = o["coverTransform"] as? JsonObject ?: return u
+        return com.muselee.harkplayer.ui.CoverImages.withAes(u, t.s("type"), t.s("mode"), t.s("key"), t.s("iv"))
+    }
     private fun objs(v: JsonElement?): List<JsonObject> = (v as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     private fun JsonObject.s(k: String): String = ((this[k] as? JsonPrimitive)?.contentOrNull ?: "").trim()
 }

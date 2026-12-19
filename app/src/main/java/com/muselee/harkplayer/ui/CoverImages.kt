@@ -1,0 +1,89 @@
+package com.muselee.harkplayer.ui
+
+import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.Uri
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.network.httpHeaders
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.Options
+import com.muselee.harkplayer.data.Http
+import com.muselee.harkplayer.plugin.PluginHost
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okio.Buffer
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Cover images for the whole app.
+ * - Requests carry a phone browser User-Agent: douban's image server answers 403 to OkHttp's own one.
+ * - Plugin covers with `coverTransform {type:aes, mode:cbc, key, iv}` (黄果/黄桃/热浪/每日大赛…) are encrypted files:
+ *   the plugin parser marks them with a `#harkaes=<key>:<iv>` fragment and [AesCoverFetcher] decrypts them.
+ */
+object CoverImages {
+    const val AES_MARK = "#harkaes="
+
+    /** `url#harkaes=key:iv` for an aes/cbc transform (key and iv as utf8 text), else [url] unchanged. */
+    fun withAes(url: String, type: String, mode: String, key: String, iv: String): String =
+        if (url.isNotEmpty() && type.equals("aes", true) && mode.equals("cbc", true) && key.length in setOf(16, 24, 32) && iv.length == 16)
+            url + AES_MARK + java.net.URLEncoder.encode(key, "UTF-8") + ":" + java.net.URLEncoder.encode(iv, "UTF-8")
+        else url
+
+    /** AES-CBC without padding; a trailing partial block (the files are not padded) is dropped. */
+    fun decrypt(data: ByteArray, key: String, iv: String): ByteArray {
+        val body = data.copyOf(data.size - data.size % 16)
+        val c = Cipher.getInstance("AES/CBC/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.toByteArray(), "AES"), IvParameterSpec(iv.toByteArray()))
+        return c.doFinal(body)
+    }
+
+    private val client: OkHttpClient by lazy {
+        Http.client.newBuilder().addInterceptor { chain ->
+            val r = chain.request()
+            val ua = r.header("User-Agent")
+            chain.proceed(if (ua == null || ua.startsWith("okhttp", true)) r.newBuilder().header("User-Agent", PluginHost.DEFAULT_UA).build() else r)
+        }.build()
+    }
+
+    fun install(context: Context) {
+        SingletonImageLoader.setSafe { ctx: PlatformContext ->
+            ImageLoader.Builder(ctx).components {
+                add(AesCoverFetcher.Factory())
+                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+            }.build()
+        }
+    }
+
+    private class AesCoverFetcher(private val url: String, private val key: String, private val iv: String, private val options: Options) : Fetcher {
+        override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
+            val rb = Request.Builder().url(url)
+            options.httpHeaders.asMap().forEach { (k, vs) -> vs.forEach { rb.addHeader(k, it) } }
+            val bytes = client.newCall(rb.build()).execute().use { r ->
+                if (!r.isSuccessful) throw java.io.IOException("封面 HTTP ${r.code}")
+                r.body.bytes()
+            }
+            SourceFetchResult(ImageSource(Buffer().write(decrypt(bytes, key, iv)), options.fileSystem), null, DataSource.NETWORK)
+        }
+
+        class Factory : Fetcher.Factory<Uri> {
+            override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+                val s = data.toString()
+                val at = s.indexOf(AES_MARK).takeIf { it > 0 } ?: return null
+                val parts = s.substring(at + AES_MARK.length).split(':')
+                if (parts.size != 2) return null
+                val dec = { p: String -> java.net.URLDecoder.decode(p, "UTF-8") }
+                return AesCoverFetcher(s.substring(0, at), dec(parts[0]), dec(parts[1]), options)
+            }
+        }
+    }
+}
