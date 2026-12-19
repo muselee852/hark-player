@@ -3,6 +3,9 @@ package com.muselee.harkplayer.player
 /** mpv settings tuned for high-bitrate 4K / Blu-ray remux playback on phones. Pure Kotlin so it is unit-tested. */
 object MpvOptions {
     const val VO = "gpu"
+    /** Decoder output goes straight to the screen: no OpenGL colour conversion, the panel shows HDR itself. */
+    const val VO_DIRECT = "mediacodec_embed"
+    const val HWDEC = "mediacodec,mediacodec-copy"
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
     private val speeds = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
 
@@ -15,7 +18,7 @@ object MpvOptions {
         "gpu-context" to "android",
         "opengl-es" to "yes",
         // Zero-copy MediaCodec first (needed for 4K60 HEVC 10-bit); copy-back only as fallback, like mpv-android.
-        "hwdec" to "mediacodec,mediacodec-copy",
+        "hwdec" to HWDEC,
         "hwdec-codecs" to "h264,hevc,av1,vp9,vp8,mpeg2video,mpeg4,vc1",
         "ao" to "audiotrack,opensles",
         "audio-channels" to "auto",
@@ -34,6 +37,13 @@ object MpvOptions {
         "keep-open" to "no",
         "save-position-on-quit" to "no",
     )
+
+    /**
+     * 4K above 30 fps or HDR is too heavy for the OpenGL path on phones (frame timeouts, A/V desync seen on a
+     * 4K 50 fps HDR film), so it goes straight to the screen. Not with a subtitle track: that path cannot draw subtitles.
+     */
+    fun wantsDirect(width: Int, fps: Double, gamma: String, hasSubtitles: Boolean): Boolean =
+        !hasSubtitles && (gamma == "pq" || gamma == "hlg" || (width >= 3000 && fps > 30.5))
 
     fun nextSpeed(current: Double): Double {
         val i = speeds.indexOfFirst { kotlin.math.abs(it - current) < 0.01 }

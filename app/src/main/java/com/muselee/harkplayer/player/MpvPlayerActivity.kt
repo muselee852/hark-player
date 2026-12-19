@@ -40,6 +40,10 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     private var fps = 0.0
     private var fileSize = 0L
     private var gamma = ""
+    /** This file plays with [MpvOptions.VO_DIRECT] (4K over 30 fps or HDR, no subtitle track). */
+    private var direct = false
+    private var hasSubs = false
+    private var surfaceOn = false
 
     override val engineName = "mpv"
     override val isLive = false
@@ -138,6 +142,13 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         mpv.setPropertyString("start", if (startMs > 0) "+${startMs / 1000.0}" else "none")
         startMs = 0
         mpv.setPropertyBoolean("pause", false)
+        // Each file decides again: back to the normal path until this one is known to be 4K / HDR.
+        hasSubs = false
+        if (direct) {
+            direct = false
+            mpv.setPropertyString("hwdec", MpvOptions.HWDEC)
+            if (surfaceOn) mpv.setPropertyString("vo", MpvOptions.VO)
+        }
         mpv.command(arrayOf("loadfile", toMpvPath(urls[i])))
         onEpisodeStarted()
     }
@@ -163,7 +174,11 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     override fun surfaceCreated(holder: SurfaceHolder) {
         mpv.attachSurface(holder.surface)
         mpv.setOptionString("force-window", "yes")
-        mpv.setPropertyString("vo", MpvOptions.VO)
+        mpv.setPropertyString("vo", if (direct) MpvOptions.VO_DIRECT else MpvOptions.VO)
+        surfaceOn = true
+        // Back from the background / after rotating: the decoder still points at the old surface, so the picture
+        // stayed black until the next scene change. Restart the video decoder on the new surface.
+        if (started && loaded) runCatching { mpv.command(arrayOf("video-reload")) }
         if (!started) play(index)
     }
 
@@ -173,6 +188,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         // Audio keeps going without a picture (后台播放).
+        surfaceOn = false
         mpv.setPropertyString("vo", "null")
         mpv.setOptionString("force-window", "no")
         mpv.detachSurface()
@@ -231,12 +247,35 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
 
     private fun updateMediaInfo() {
         mediaInfo = MediaInfoText.format(vw.toInt(), vh.toInt(), fps, fileSize, hdr = gamma == "pq" || gamma == "hlg")
+        maybeDirect()
+    }
+
+    /** Once the video is known to be 4K over 30 fps or HDR (and has no subtitle track), hand it straight to the screen. */
+    private fun maybeDirect() {
+        if (direct || !loaded || !::mpv.isInitialized) return
+        if (!MpvOptions.wantsDirect(vw.toInt(), fps, gamma, hasSubs)) return
+        direct = true
+        AppLog.i("mpv", "4K/HDR：解码后直接上屏（不再经 GPU 调色）")
+        runCatching {
+            if (surfaceOn) mpv.setPropertyString("vo", MpvOptions.VO_DIRECT)
+            // A different hwdec value restarts the decoder, so it now feeds the screen directly.
+            mpv.setPropertyString("hwdec", "mediacodec")
+        }.onFailure { AppLog.w("mpv", "直接上屏失败，继续用原方式：${it.message}") }
+    }
+
+    private fun countSubtitleTracks(): Int {
+        val n = runCatching { mpv.getPropertyString("track-list/count") }.getOrNull()?.toIntOrNull() ?: return 0
+        return (0 until n).count { runCatching { mpv.getPropertyString("track-list/$it/type") }.getOrNull() == "sub" }
     }
 
     override fun event(eventId: Int) {
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART) PlayTiming.end("mpv 开始播放")
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
-            main.post { loaded = true; playing = !paused; error = null; buffering = false }
+            main.post {
+                loaded = true; playing = !paused; error = null; buffering = false
+                hasSubs = countSubtitleTracks() > 0
+                maybeDirect()
+            }
             PlayTiming.mark("mpv 打开文件")
             main.postDelayed({ runCatching { refreshInfo(); AppLog.i("mpv", "开始播放 $videoTitle $episodeTitle\n$info") } }, 1500)
         }
