@@ -497,7 +497,9 @@ private fun BoxScope.ErrorCard(a: BasePlayerActivity, message: String) {
                     textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { a.retryAny() }) { Text("重试") }
+                // Card is always dark: white button, black text (theme colors made the text invisible, user 12-19).
+                Button(onClick = { a.retryAny() }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color.White, contentColor = Color.Black)) { Text("重试") }
                 if (a.canSwitchLine) OutlinedButton(onClick = { a.switchLine() }) { Text("换线路", color = OnVideo) }
             }
         }
