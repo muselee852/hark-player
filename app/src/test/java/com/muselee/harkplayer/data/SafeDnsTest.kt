@@ -16,4 +16,16 @@ class SafeDnsTest {
         assertTrue(SafeDns.wantsDoh("jingxuan.runyue777.workers.dev"))
         assertFalse(SafeDns.wantsDoh("drive.quark.cn"))
     }
+
+    @Test fun spotsTheFalseAddressesFromTheUserLog() {
+        // 12-19 logs: workers.dev resolved to 31.13.82.33 and 2a03:2880:f11b:83:face:b00c:0:25de (Facebook).
+        assertTrue(SafeDns.isPoisoned("31.13.82.33"))
+        assertTrue(SafeDns.isPoisoned("2a03:2880:f11b:83:face:b00c:0:25de"))
+        assertTrue(SafeDns.isPoisoned("157.240.7.20"))
+        // Real Cloudflare / Quark addresses are fine.
+        assertFalse(SafeDns.isPoisoned("104.21.42.42"))
+        assertFalse(SafeDns.isPoisoned("172.67.156.25"))
+        assertFalse(SafeDns.isPoisoned("31.14.0.1"))
+        assertFalse(SafeDns.isPoisoned("2408:8459::1"))
+    }
 }
