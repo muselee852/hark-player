@@ -14,6 +14,7 @@ import coil3.network.httpHeaders
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.Options
 import com.muselee.harkplayer.data.Http
+import com.muselee.harkplayer.log.AppLog
 import com.muselee.harkplayer.plugin.PluginHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,7 +56,7 @@ object CoverImages {
     internal val dispatcher = okhttp3.Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 16 }
 
     internal val client: OkHttpClient by lazy {
-        Http.client.newBuilder().dispatcher(dispatcher).addInterceptor { chain ->
+        Http.client.newBuilder().dispatcher(dispatcher).addInterceptor(CoverLog).addInterceptor { chain ->
             // A dropped connection is tried once more before the cover is left blank.
             try { chain.proceed(chain.request()) } catch (e: java.io.IOException) {
                 if (chain.call().isCanceled()) throw e
@@ -78,7 +79,10 @@ object CoverImages {
         com.muselee.harkplayer.download.BlockCache.sharedDirs =
             listOf(java.io.File(context.cacheDir, "covers"), java.io.File(context.cacheDir, "covers-aes"))
         SingletonImageLoader.setSafe { ctx: PlatformContext ->
-            ImageLoader.Builder(ctx).components {
+            ImageLoader.Builder(ctx).eventListener(object : coil3.EventListener() {
+                override fun onError(request: coil3.request.ImageRequest, result: coil3.request.ErrorResult) =
+                    CoverLog.failed(request.data.toString(), result.throwable)
+            }).components {
                 add(AesCoverFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
             }.diskCache {
@@ -121,5 +125,44 @@ object CoverImages {
                 return AesCoverFetcher(s.substring(0, at), dec(parts[0]), dec(parts[1]), options)
             }
         }
+    }
+}
+
+/**
+ * Covers left no trace in the log (user 12-20: white covers further down the list, nothing to look at). Writes each
+ * failed or slow cover (host, status, time; never the full address) and every 50 covers a count.
+ */
+internal object CoverLog : okhttp3.Interceptor {
+    private val ok = java.util.concurrent.atomic.AtomicInteger()
+    private val bad = java.util.concurrent.atomic.AtomicInteger()
+    private val totalMs = java.util.concurrent.atomic.AtomicLong()
+    private val written = java.util.concurrent.atomic.AtomicInteger()
+
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val host = chain.request().url.host
+        val t0 = System.currentTimeMillis()
+        val res = try { chain.proceed(chain.request()) } catch (e: java.io.IOException) {
+            if (!chain.call().isCanceled()) note(false, host, "${e.javaClass.simpleName} ${e.message ?: ""}", System.currentTimeMillis() - t0)
+            throw e
+        }
+        val ms = System.currentTimeMillis() - t0
+        note(res.isSuccessful, host, "HTTP ${res.code}", ms)
+        return res
+    }
+
+    /** Downloaded but could not be shown (not an image, cancelled decode, AES failure). */
+    fun failed(data: String, e: Throwable) {
+        if (e is kotlinx.coroutines.CancellationException) return
+        val host = runCatching { android.net.Uri.parse(data).host }.getOrNull() ?: "?"
+        if (written.incrementAndGet() <= 200) AppLog.w("Cover", "封面显示失败 $host：${e.javaClass.simpleName} ${e.message ?: ""}".trim())
+    }
+
+    private fun note(success: Boolean, host: String, what: String, ms: Long) {
+        if (success) ok.incrementAndGet() else bad.incrementAndGet()
+        totalMs.addAndGet(ms)
+        if ((!success || ms > 3000) && written.incrementAndGet() <= 200)
+            AppLog.w("Cover", "封面${if (success) "慢" else "失败"} $host：$what，${ms}ms")
+        val all = ok.get() + bad.get()
+        if (all % 50 == 0) AppLog.i("Cover", "封面累计：成功 ${ok.get()}，失败 ${bad.get()}，平均 ${totalMs.get() / all}ms")
     }
 }

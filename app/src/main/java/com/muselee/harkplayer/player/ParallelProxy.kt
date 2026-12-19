@@ -395,7 +395,8 @@ class ParallelProxy(
                     up.setLimit(after)
                     AppLog.i("Proxy", "${up.name} 加到 $after 线程（上一窗口 ${"%.1f".format(rate / 1048576)} MB/s）")
                 }
-                if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.tuner.limit} 线程")
+                if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.tuner.limit} 线程" +
+                    "（播放占 ${up.playInFlight.get()}，预读占 ${up.aheadJobs.size}）")
             }
             last.keys.retainAll(streams.values.toSet())
         }

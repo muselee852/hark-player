@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -172,6 +173,9 @@ class PlayerActivity : BasePlayerActivity() {
         if (!loadFromIntent(exo)) finish()
     }
 
+    /** Writes to the log what the screen shows but the log did not: loads, load errors, spinning, no picture (user 12-20). */
+    private val watch by lazy { ExoWatch(lifecycleScope) }
+
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(e: PlaybackException) {
             AppLog.e("Exo", "播放错误 ${e.errorCodeName}", e)
@@ -193,15 +197,17 @@ class PlayerActivity : BasePlayerActivity() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            watch.newItem(mediaItem?.mediaMetadata?.title?.toString().orEmpty()) { player }
             droppedFrames = 0
             episodeTitle = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
             updateMediaInfo()
             onEpisodeStarted()
         }
 
-        override fun onRenderedFirstFrame() { PlayTiming.end("ExoPlayer 出首帧") }
+        override fun onRenderedFirstFrame() { PlayTiming.end("ExoPlayer 出首帧"); watch.firstFrame() }
 
         override fun onPlaybackStateChanged(state: Int) {
+            player?.let { watch.state(state, it) }
             // End of the last item (or of a single episode): next episode from the series, or stop for the sleep timer.
             // Not when paused at an item end by 播完本集 (playWhenReady is already false then).
             if (state == Player.STATE_ENDED && !live && player?.playWhenReady == true) onEpisodeFinished()
@@ -229,6 +235,16 @@ class PlayerActivity : BasePlayerActivity() {
         override fun onAudioInputFormatChanged(
             eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) { audioFormat = format; refreshInfo() }
+
+        override fun onLoadCompleted(
+            eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) = watch.loaded(loadEventInfo.uri, mediaLoadData.dataType, loadEventInfo.bytesLoaded, loadEventInfo.loadDurationMs)
+
+        override fun onLoadError(
+            eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData, error: java.io.IOException, wasCanceled: Boolean,
+        ) = watch.loadError(loadEventInfo.uri, mediaLoadData.dataType, error)
 
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             this@PlayerActivity.droppedFrames += droppedFrames; refreshInfo()
