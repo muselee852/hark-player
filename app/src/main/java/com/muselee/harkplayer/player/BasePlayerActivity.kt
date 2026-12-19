@@ -62,6 +62,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     var aspect by mutableStateOf(AspectMode.FIT)
     /** The picture is taller than wide (short dramas). */
     var verticalVideo by mutableStateOf(false)
+    /** Picture width / height once known (0 = unknown): the portrait page sizes the video box to it. */
+    var videoRatio by mutableStateOf(0f)
     /** Fullscreen while staying in portrait: how a vertical video fills the screen. */
     var portraitFull by mutableStateOf(false)
     var switching by mutableStateOf<String?>(null)
@@ -369,14 +371,14 @@ abstract class BasePlayerActivity : ComponentActivity() {
         prefs.backgroundMode = backgroundMode
     }
 
-    /** Engines report the displayed picture size; a vertical video switches to portrait fullscreen once. */
+    /** Engines report the displayed picture size. Vertical videos keep their own shape on the page (user: no auto fill). */
     fun onVideoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
+        videoRatio = width.toFloat() / height
         val vertical = height > width
         if (vertical == verticalVideo) return
         verticalVideo = vertical
-        portraitFull = vertical
-        if (vertical) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+        if (!vertical) portraitFull = false
     }
 
     fun flash(text: String) {

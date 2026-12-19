@@ -130,7 +130,9 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
     Box(Modifier.fillMaxSize().background(if (fullscreen || a.pip) Color.Black else MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             Box(
-                (if (fullscreen || a.pip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                (if (fullscreen || a.pip) Modifier.fillMaxSize()
+                else if (a.verticalVideo && a.videoRatio > 0f) Modifier.fillMaxWidth().height(verticalBoxHeight(a.videoRatio))
+                else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
@@ -170,6 +172,13 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
 }
 
 /** Taps, double-tap, long-press boost, and drags (seek / brightness / volume). */
+/** Vertical video on the portrait page: the box takes the picture's own shape, at most 70% of the screen height. */
+@Composable
+private fun verticalBoxHeight(ratio: Float): androidx.compose.ui.unit.Dp {
+    val c = LocalConfiguration.current
+    return minOf(c.screenWidthDp / ratio, c.screenHeightDp * 0.7f).dp
+}
+
 @Composable
 private fun BoxScope.GestureLayer(a: BasePlayerActivity, fullscreen: Boolean, onTap: () -> Unit) {
     val slop = with(LocalDensity.current) { 16.dp.toPx() }
