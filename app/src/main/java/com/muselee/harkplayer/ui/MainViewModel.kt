@@ -137,7 +137,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    if (cached == null) _state.update { it.copy(loadingConfig = false, message = "订阅加载失败：${e.message}") }
+                    // Network failed on a manual reload too: fall back to the copy on disk instead of an error (user 12-19).
+                    val saved = if (cached == null) withContext(Dispatchers.IO) { cache.subscription(url) } else null
+                    if (saved != null) {
+                        applyConfig(saved.first, saved.second, announce = false)
+                        _state.update { it.copy(message = "网络不稳，先用上次的订阅") }
+                    } else if (cached == null) _state.update { it.copy(loadingConfig = false, message = "订阅加载失败：${e.message}") }
                     else com.muselee.harkplayer.log.AppLog.w("Sub", "后台刷新订阅失败，继续用上次的：${e.message}")
                 }
         }

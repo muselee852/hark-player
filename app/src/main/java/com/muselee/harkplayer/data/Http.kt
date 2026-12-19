@@ -18,11 +18,19 @@ object Http {
             .build()
     }
 
+    /** A timeout / dropped connection (flaky VPN, user 12-19) is tried twice more, after 1 s and 3 s. */
     suspend fun get(url: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw SubscriptionException("请求失败：HTTP ${response.code}")
-            response.body.string()
+        var last: java.io.IOException? = null
+        for (wait in longArrayOf(0, 1000, 3000)) {
+            if (wait > 0) kotlinx.coroutines.delay(wait)
+            try {
+                return@withContext client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw SubscriptionException("请求失败：HTTP ${response.code}")
+                    response.body.string()
+                }
+            } catch (e: SubscriptionException) { throw e } catch (e: java.io.IOException) { last = e }
         }
+        throw last ?: java.io.IOException("timeout")
     }
 }
