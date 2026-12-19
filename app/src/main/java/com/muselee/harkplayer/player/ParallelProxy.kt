@@ -68,6 +68,14 @@ class ParallelProxy(
         val generation = AtomicInteger(0)
         /** Read-ahead chunks in flight by start offset; cancelled on a seek so playback gets the connections. */
         val aheadJobs = ConcurrentHashMap<Long, Future<*>>()
+        /**
+         * Network requests in flight. Cancelling a Future does not stop a socket read that is already running, so
+         * after a seek the old requests kept every connection busy until they finished (user 12-19: after dragging
+         * 国宝 to 47:45 it spun for 1.5 min); they are cancelled here instead.
+         */
+        val calls: MutableSet<okhttp3.Call> = ConcurrentHashMap.newKeySet()
+        /** Chunk size, at most 4 MB: at 16 connections × ~0.2 MB/s a 16 MB chunk took ~80 s, and the player waited for it. */
+        val chunk: Long get() = minOf(tuning.chunk, MAX_CHUNK)
 
         init { setLimit(tuner.limit) }
 
@@ -111,14 +119,14 @@ class ParallelProxy(
             u.size = knownSize
             contentType?.let { u.contentType = it }
         }
-        AppLog.i("Proxy", "$name：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${tuning.chunk shr 20}MB，预读 ${aheadBytes shr 20}MB")
+        AppLog.i("Proxy", "$name：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${minOf(tuning.chunk, MAX_CHUNK) shr 20}MB，预读 ${aheadBytes shr 20}MB")
         return "http://127.0.0.1:$port/s/$id"
     }
 
     /** Stops read-ahead and forgets the streams behind these local urls (player closed). */
     fun release(urls: Collection<String>) {
         urls.mapNotNull { it.substringAfter("/s/", "").takeIf(String::isNotEmpty) }.forEach { id ->
-            streams.remove(id)?.let { it.closed = true }
+            streams.remove(id)?.let { u -> u.closed = true; u.aheadJobs.values.forEach { it.cancel(true) }; u.calls.forEach { it.cancel() } }
         }
     }
 
@@ -181,6 +189,7 @@ class ParallelProxy(
         // tens of seconds (up to limit × chunk MB) before the new position gets a single byte.
         val gen = up.generation.incrementAndGet()
         up.aheadJobs.values.forEach { it.cancel(true) }
+        up.calls.forEach { it.cancel() }
         up.readPos = start
         pump(up, start, endIncl, out, gen)
     }
@@ -214,8 +223,10 @@ class ParallelProxy(
         var last: Exception? = null
         repeat(3) { attempt ->
             up.acquire()
+            val call = client.newCall(request(up, from, to))
+            up.calls += call
             try {
-                client.newCall(request(up, from, to)).execute().use { r ->
+                call.execute().use { r ->
                     if (Tuning.isThrottle(r.code)) throw ThrottledException(r.code)
                     if (r.code != 206 && r.code != 200) throw IOException("HTTP ${r.code}")
                     // Count bytes as they arrive: counting only whole 16 MB chunks made 5-second speed readings jump
@@ -238,13 +249,14 @@ class ParallelProxy(
             } catch (e: Exception) {
                 last = e
                 // Cancelled (seek / player closed): stop instead of retrying the request.
-                if (e is InterruptedException || Thread.currentThread().isInterrupted) throw e
+                if (e is InterruptedException || Thread.currentThread().isInterrupted || call.isCanceled()) throw e
                 AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}")
                 if (e is ThrottledException) {
                     up.setLimit(up.tuner.onThrottle())
                     AppLog.w("Proxy", "${up.name} 被限流，降到 ${up.tuner.limit} 线程")
                 }
             } finally {
+                up.calls -= call
                 up.release()
             }
             Thread.sleep(if (last is ThrottledException) 1500L * (attempt + 1) else 300L * (attempt + 1))
@@ -255,7 +267,7 @@ class ParallelProxy(
     private fun pump(up: Upstream, start: Long, endIncl: Long, out: OutputStream, gen: Int) {
         val pool: ExecutorService = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
         val pending = ArrayDeque<Future<ByteArray>>()
-        val plan = planChunks(start, endIncl, up.tuning.chunk).iterator()
+        val plan = planChunks(start, endIncl, up.chunk).iterator()
         // done() also runs for a chunk cancelled before it started, so the count never leaks.
         fun refill(cap: Int) {
             while (pending.size < cap && plan.hasNext()) {
@@ -326,7 +338,7 @@ class ParallelProxy(
                     val entry = up.entry
                     if (entry == null || entry.complete || DownloadCenter.isCaching(up.source.key)) { Thread.sleep(2000); continue }
                     val ahead = minOf(up.aheadBytes, BlockCache.limitBytes / 2)
-                    val from = up.readPos + up.tuning.chunk * up.tuner.limit
+                    val from = up.readPos + up.chunk * up.tuner.limit
                     val block = entry.firstMissing((from / BlockCache.BLOCK).toInt().coerceAtMost(entry.blockCount))
                     val chunkStart = block * BlockCache.BLOCK
                     if (block < 0 || chunkStart - up.readPos > ahead || inflight.size + up.playInFlight.get() >= up.tuner.limit ||
@@ -335,7 +347,7 @@ class ParallelProxy(
                     }
                     if (inflight.containsKey(chunkStart)) { Thread.sleep(200); continue }
                     var endBlock = block
-                    val perChunk = (up.tuning.chunk / BlockCache.BLOCK).toInt()
+                    val perChunk = (up.chunk / BlockCache.BLOCK).toInt()
                     while (endBlock + 1 < entry.blockCount && endBlock + 1 - block < perChunk && !entry.isCached(endBlock + 1) &&
                         !inflight.containsKey((endBlock + 1) * BlockCache.BLOCK)) endBlock++
                     val end = minOf((endBlock + 1) * BlockCache.BLOCK, up.size) - 1
@@ -401,6 +413,7 @@ class ParallelProxy(
 
     companion object {
         private val RAMP = listOf(1L shl 20, 2L shl 20, 4L shl 20)
+        const val MAX_CHUNK = 4L shl 20
 
         /**
          * Splits [start, endIncl] into chunks: a short ramp (1, 2, 4 MB) after every open/seek, then fixed [chunk] sizes.
