@@ -31,7 +31,7 @@ class KernelRoutingTest {
     @Test
     fun localAndRemuxFilesUseMpv() {
         org.junit.Assert.assertTrue(com.muselee.harkplayer.player.PlayerLauncher.prefersMpv("content://media/external/video/1"))
-        org.junit.Assert.assertTrue(com.muselee.harkplayer.player.PlayerLauncher.prefersMpv("http://nas:5005/movie.MKV"))
+        org.junit.Assert.assertFalse(com.muselee.harkplayer.player.PlayerLauncher.prefersMpv("http://nas:5005/movie.MKV"))
         org.junit.Assert.assertTrue(com.muselee.harkplayer.player.PlayerLauncher.prefersMpv("https://nas/BDMV/STREAM/00001.m2ts?x=1"))
     }
 

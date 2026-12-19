@@ -44,7 +44,9 @@ object PlayerLauncher {
         val lower = url.lowercase()
         if (lower.startsWith("content://") || lower.startsWith("file://") || lower.startsWith("/")) return true
         val path = lower.substringBefore('?')
-        return listOf(".mkv", ".m2ts", ".mts", ".iso", ".avi", ".wmv", ".rmvb", ".vob").any { path.endsWith(it) }
+        // .mkv opens in ExoPlayer first (it plays MKV, and HDR / 4K60 only show smoothly there); it moves to mpv on its own
+        // when a track is unsupported or ASS subtitles need mpv (MpvRouting).
+        return listOf(".m2ts", ".mts", ".iso", ".avi", ".wmv", ".rmvb", ".vob").any { path.endsWith(it) }
     }
 
     fun playlist(
