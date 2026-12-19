@@ -10,8 +10,13 @@ class TuningTest {
         assertEquals(6, t.onWindow(10.0, saturated = false)) // not saturated: no change
         assertEquals(7, t.onWindow(10.0, saturated = true))
         assertEquals(8, t.onWindow(12.0, saturated = true))
-        assertEquals(8, t.onWindow(12.5, saturated = true)) // < 8 % faster: stop raising
-        assertEquals(8, t.onWindow(100.0, saturated = true))
+        assertEquals(8, t.onWindow(12.5, saturated = true)) // < 8 % faster: one miss
+        assertEquals(8, t.onWindow(3.0, saturated = true))  // a slow window is noise, not the end
+        assertEquals(9, t.onWindow(14.0, saturated = true)) // faster than the best so far: raise again
+        assertEquals(9, t.onWindow(14.0, saturated = true))
+        assertEquals(9, t.onWindow(14.0, saturated = true))
+        assertEquals(9, t.onWindow(14.0, saturated = true)) // third miss in a row: stop raising
+        assertEquals(9, t.onWindow(100.0, saturated = true))
     }
 
     @Test fun throttleLowersAndStopsRaising() {

@@ -28,22 +28,25 @@ class ThrottledException(val code: Int) : java.io.IOException("HTTP $code（限�
 
 /**
  * Adaptive connection count. While every connection is busy (saturated), each measuring window that is
- * at least 8 % faster than the previous one adds a connection; the first window without that gain stops
- * raising (per-connection gain is gone). A 403/429 drops one connection and stops raising for good.
+ * at least 8 % faster than the best so far adds a connection; three windows in a row without that gain stop
+ * raising (per-connection gain is gone; one slow window alone is just noise, it stalled 国宝 at 7 of 16).
+ * A 403/429 drops one connection and stops raising for good.
  */
 class ConcurrencyTuner(start: Int, private val min: Int = 2, private val max: Int = start) {
     @Volatile var limit: Int = start.coerceIn(1, maxOf(1, max))
         private set
-    private var lastRate = 0.0
+    private var bestRate = 0.0
+    private var misses = 0
     private var raising = max > start
 
     @Synchronized
     fun onWindow(bytesPerSec: Double, saturated: Boolean): Int {
         if (!raising || !saturated || bytesPerSec <= 0) return limit
-        if (lastRate == 0.0 || bytesPerSec > lastRate * 1.08) {
-            lastRate = bytesPerSec
+        if (bestRate == 0.0 || bytesPerSec > bestRate * 1.08) {
+            bestRate = bytesPerSec
+            misses = 0
             if (limit < max) limit++ else raising = false
-        } else raising = false
+        } else if (++misses >= 3) raising = false
         return limit
     }
 

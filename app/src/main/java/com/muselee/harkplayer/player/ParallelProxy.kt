@@ -218,9 +218,21 @@ class ParallelProxy(
                 client.newCall(request(up, from, to)).execute().use { r ->
                     if (Tuning.isThrottle(r.code)) throw ThrottledException(r.code)
                     if (r.code != 206 && r.code != 200) throw IOException("HTTP ${r.code}")
-                    val bytes = r.body.bytes()
-                    if (bytes.size.toLong() != to - from + 1) throw IOException("short read ${bytes.size}")
-                    up.netBytes.addAndGet(bytes.size.toLong())
+                    // Count bytes as they arrive: counting only whole 16 MB chunks made 5-second speed readings jump
+                    // between 0 and 3.2 / 6.4 MB/s, and the tuner stopped adding connections on that noise.
+                    val need = (to - from + 1).toInt()
+                    val bytes = ByteArray(need)
+                    var n = 0
+                    r.body.byteStream().use { input ->
+                        while (n < need) {
+                            val k = input.read(bytes, n, minOf(64 * 1024, need - n))
+                            if (k < 0) break
+                            n += k
+                            up.netBytes.addAndGet(k.toLong())
+                        }
+                        if (n == need && input.read() >= 0) throw IOException("long read")
+                    }
+                    if (n != need) throw IOException("short read $n")
                     return bytes
                 }
             } catch (e: Exception) {
