@@ -5,18 +5,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TuningTest {
-    @Test fun tunerRaisesWhileFasterThenStops() {
+    @Test fun tunerRaisesWhileEachConnectionStillPullsItsShare() {
         val t = ConcurrencyTuner(6, 2, 16)
         assertEquals(6, t.onWindow(10.0, saturated = false)) // not saturated: no change
-        assertEquals(7, t.onWindow(10.0, saturated = true))
+        assertEquals(7, t.onWindow(10.0, saturated = true))  // 1.67 per connection: best so far
         assertEquals(8, t.onWindow(12.0, saturated = true))
-        assertEquals(8, t.onWindow(12.5, saturated = true)) // < 8 % faster: one miss
-        assertEquals(8, t.onWindow(3.0, saturated = true))  // a slow window is noise, not the end
-        assertEquals(9, t.onWindow(14.0, saturated = true)) // faster than the best so far: raise again
-        assertEquals(9, t.onWindow(14.0, saturated = true))
-        assertEquals(9, t.onWindow(14.0, saturated = true))
-        assertEquals(9, t.onWindow(14.0, saturated = true)) // third miss in a row: stop raising
-        assertEquals(9, t.onWindow(100.0, saturated = true))
+        assertEquals(9, t.onWindow(12.5, saturated = true))  // total barely grew, but each connection still pulls its share
+        assertEquals(9, t.onWindow(3.0, saturated = true))   // one slow window: a miss, not the end
+        assertEquals(10, t.onWindow(14.0, saturated = true))
+        assertEquals(10, t.onWindow(5.0, saturated = true))
+        assertEquals(10, t.onWindow(5.0, saturated = true))
+        assertEquals(10, t.onWindow(5.0, saturated = true))  // third weak window in a row: stop raising
+        assertEquals(10, t.onWindow(100.0, saturated = true))
+    }
+
+    @Test fun guoBaoLogNoLongerStopsAtEight() {
+        // 12-19 17:59 log: 7 → 5.1 MB/s, 8 → 5.9, then 3.3 / 3.8 / 4.3 MB/s.
+        val t = ConcurrencyTuner(6, 2, 16)
+        t.onWindow(5.1, true); t.onWindow(5.9, true)
+        assertEquals(8, t.onWindow(3.3, true))
+        assertEquals(9, t.onWindow(3.8, true))
     }
 
     @Test fun throttleLowersAndStopsRaising() {
