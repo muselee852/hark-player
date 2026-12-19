@@ -57,7 +57,7 @@ object CoverImages {
             // so the same poster was downloaded again on every visit (user 12-19: "已经找到的图，为什么不保存在本地").
             val res = chain.proceed(chain.request())
             if (!res.isSuccessful) res else res.newBuilder().removeHeader("Pragma").removeHeader("Expires")
-                .header("Cache-Control", "public, max-age=2592000").build()
+                .header("Cache-Control", "public, max-age=315360000").build() // no expiry: kept until the 1 GB is full
         }.build()
     }
 
@@ -67,7 +67,8 @@ object CoverImages {
                 add(AesCoverFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
             }.diskCache {
-                // Its own 1 GB folder for covers (separate from the 12 GB video cache).
+                // Its own 1 GB folder for covers (separate from the 12 GB video cache). When full, the covers
+                // not seen the longest are dropped first (rolling overwrite, user 12-19); no time limit.
                 coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { java.io.File(context.cacheDir, "covers").toOkioPath() })
                     .maxSizeBytes(1L shl 30).build()
             }.build()
@@ -79,6 +80,7 @@ object CoverImages {
             // Decrypted covers are kept on disk too, so they are fetched and decrypted only once.
             val dir = java.io.File(options.context.cacheDir, "covers-aes").apply { mkdirs() }
             val saved = java.io.File(dir, Integer.toHexString(url.hashCode()) + "-" + url.length)
+            if (saved.length() > 0) { saved.setLastModified(System.currentTimeMillis()) }
             if (saved.length() > 0) return@withContext SourceFetchResult(ImageSource(Buffer().write(saved.readBytes()), options.fileSystem), null, DataSource.DISK)
             val rb = Request.Builder().url(url)
             options.httpHeaders.asMap().forEach { (k, vs) -> vs.forEach { rb.addHeader(k, it) } }
@@ -87,7 +89,13 @@ object CoverImages {
                 r.body.bytes()
             }
             val plain = decrypt(bytes, key, iv)
-            runCatching { java.io.File(dir, saved.name + ".tmp").apply { writeBytes(plain); renameTo(saved) } }
+            runCatching {
+                java.io.File(dir, saved.name + ".tmp").apply { writeBytes(plain); renameTo(saved) }
+                // Rolling overwrite: past 200 MB, drop the least recently seen ones.
+                val files = dir.listFiles().orEmpty().sortedBy { it.lastModified() }
+                var total = files.sumOf { it.length() }
+                for (f in files) { if (total <= 200L shl 20) break; total -= f.length(); f.delete() }
+            }
             SourceFetchResult(ImageSource(Buffer().write(plain), options.fileSystem), null, DataSource.NETWORK)
         }
 
