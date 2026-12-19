@@ -52,6 +52,12 @@ object CoverImages {
             val r = chain.request()
             val ua = r.header("User-Agent")
             chain.proceed(if (ua == null || ua.startsWith("okhttp", true)) r.newBuilder().header("User-Agent", PluginHost.DEFAULT_UA).build() else r)
+        }.addNetworkInterceptor { chain ->
+            // Keep every cover we got on the phone: many image servers say "don't cache", and Coil obeyed,
+            // so the same poster was downloaded again on every visit (user 12-19: "已经找到的图，为什么不保存在本地").
+            val res = chain.proceed(chain.request())
+            if (!res.isSuccessful) res else res.newBuilder().removeHeader("Pragma").removeHeader("Expires")
+                .header("Cache-Control", "public, max-age=2592000").build()
         }.build()
     }
 
@@ -60,19 +66,29 @@ object CoverImages {
             ImageLoader.Builder(ctx).components {
                 add(AesCoverFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+            }.diskCache {
+                // Its own 1 GB folder for covers (separate from the 12 GB video cache).
+                coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { java.io.File(context.cacheDir, "covers").toOkioPath() })
+                    .maxSizeBytes(1L shl 30).build()
             }.build()
         }
     }
 
     private class AesCoverFetcher(private val url: String, private val key: String, private val iv: String, private val options: Options) : Fetcher {
         override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
+            // Decrypted covers are kept on disk too, so they are fetched and decrypted only once.
+            val dir = java.io.File(options.context.cacheDir, "covers-aes").apply { mkdirs() }
+            val saved = java.io.File(dir, Integer.toHexString(url.hashCode()) + "-" + url.length)
+            if (saved.length() > 0) return@withContext SourceFetchResult(ImageSource(Buffer().write(saved.readBytes()), options.fileSystem), null, DataSource.DISK)
             val rb = Request.Builder().url(url)
             options.httpHeaders.asMap().forEach { (k, vs) -> vs.forEach { rb.addHeader(k, it) } }
             val bytes = client.newCall(rb.build()).execute().use { r ->
                 if (!r.isSuccessful) throw java.io.IOException("封面 HTTP ${r.code}")
                 r.body.bytes()
             }
-            SourceFetchResult(ImageSource(Buffer().write(decrypt(bytes, key, iv)), options.fileSystem), null, DataSource.NETWORK)
+            val plain = decrypt(bytes, key, iv)
+            runCatching { java.io.File(dir, saved.name + ".tmp").apply { writeBytes(plain); renameTo(saved) } }
+            SourceFetchResult(ImageSource(Buffer().write(plain), options.fileSystem), null, DataSource.NETWORK)
         }
 
         class Factory : Fetcher.Factory<Uri> {
