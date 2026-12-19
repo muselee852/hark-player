@@ -69,10 +69,11 @@ object CoverImages {
                 add(AesCoverFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
             }.diskCache {
-                // Covers share the one 12 GB cache with videos (user 12-19): their size counts toward it, and when
-                // the 12 GB is full the least recently watched videos make room. No time limit.
+                // Covers live inside the one 12 GB cache (user 12-19: shared with videos, up to 2 GB of it for
+                // pictures). Their size counts toward the 12 GB; past 2 GB the least recently seen covers go,
+                // past 12 GB the least recently watched videos go. No time limit.
                 coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { java.io.File(context.cacheDir, "covers").toOkioPath() })
-                    .maxSizeBytes(com.muselee.harkplayer.download.BlockCache.limitBytes).build()
+                    .maxSizeBytes(2L shl 30).build()
             }.build()
         }
     }
