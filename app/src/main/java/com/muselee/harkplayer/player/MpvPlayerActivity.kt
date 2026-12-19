@@ -260,6 +260,7 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
 
     private fun updateMediaInfo() {
         mediaInfo = MediaInfoText.format(vw.toInt(), vh.toInt(), fps, fileSize, hdr = gamma == "pq" || gamma == "hlg")
+        onVideoSize(vw.toInt(), vh.toInt())
         maybeDirect()
     }
 

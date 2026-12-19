@@ -106,7 +106,7 @@ private fun Fade(visible: Boolean, modifier: Modifier, content: @Composable () -
 
 @Composable
 internal fun PlayerScreen(a: BasePlayerActivity) {
-    val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE || a.portraitFull
     var controls by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -122,7 +122,7 @@ internal fun PlayerScreen(a: BasePlayerActivity) {
         when {
             a.locked -> { controls = true; a.flash("屏幕已锁定，点左侧锁解锁") }
             panel -> panel = false
-            fullscreen && a.portraitCapable -> a.toggleOrientation(fullscreen = true)
+            fullscreen && (a.portraitCapable || a.portraitFull) -> a.toggleOrientation(fullscreen = true)
             else -> a.finish()
         }
     }

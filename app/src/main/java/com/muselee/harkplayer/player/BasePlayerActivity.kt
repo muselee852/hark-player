@@ -60,6 +60,10 @@ abstract class BasePlayerActivity : ComponentActivity() {
     /** "4K 50帧 26GB" under the title; empty = unknown (line hidden). */
     var mediaInfo by mutableStateOf("")
     var aspect by mutableStateOf(AspectMode.FIT)
+    /** The picture is taller than wide (short dramas). */
+    var verticalVideo by mutableStateOf(false)
+    /** Fullscreen while staying in portrait: how a vertical video fills the screen. */
+    var portraitFull by mutableStateOf(false)
     var switching by mutableStateOf<String?>(null)
     var pip by mutableStateOf(false)
     var locked by mutableStateOf(false)
@@ -365,6 +369,16 @@ abstract class BasePlayerActivity : ComponentActivity() {
         prefs.backgroundMode = backgroundMode
     }
 
+    /** Engines report the displayed picture size; a vertical video switches to portrait fullscreen once. */
+    fun onVideoSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val vertical = height > width
+        if (vertical == verticalVideo) return
+        verticalVideo = vertical
+        portraitFull = vertical
+        if (vertical) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+    }
+
     fun flash(text: String) {
         indicator = Indicator(text)
         indicatorJob?.cancel()
@@ -372,6 +386,9 @@ abstract class BasePlayerActivity : ComponentActivity() {
     }
 
     fun toggleOrientation(fullscreen: Boolean) {
+        // Vertical video: fullscreen = fill the screen in portrait (like short-drama apps), no rotation.
+        if (fullscreen && portraitFull) { portraitFull = false; return }
+        if (!fullscreen && verticalVideo) { portraitFull = true; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT; return }
         requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }

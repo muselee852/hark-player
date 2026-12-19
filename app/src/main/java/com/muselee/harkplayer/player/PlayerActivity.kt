@@ -261,6 +261,7 @@ class PlayerActivity : BasePlayerActivity() {
             v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG)
         mediaInfo = MediaInfoText.format(v?.width ?: 0, v?.height ?: 0, (v?.frameRate ?: -1f).toDouble(),
             if (live) 0 else key?.let { sizes[it] } ?: 0, hdr)
+        if (v != null) { val turned = v.rotationDegrees % 180 != 0; onVideoSize(if (turned) v.height else v.width, if (turned) v.width else v.height) }
     }
 
     private fun isSoftware(name: String) = name.lowercase().let {
