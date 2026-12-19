@@ -167,8 +167,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         config.lives.firstOrNull()?.let { selectLive(it) }
     }
 
-    /** [fromCache]: show the home list saved on disk at once and refresh it quietly (subscription loads). */
-    fun selectSite(site: Site, fromCache: Boolean = false) {
+    /**
+     * [fromCache]: show the home list saved on disk at once and refresh it quietly. Default on (user 12-19: switching
+     * sources showed a blank page and reloaded every time); only 重试 / pull-to-refresh passes false.
+     */
+    fun selectSite(site: Site, fromCache: Boolean = true) {
         catLists.clear()
         _state.update {
             it.copy(site = site, categories = emptyList(), categoryId = null, videos = emptyList(),
@@ -236,7 +239,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         val s = _state.value
         val site = s.site ?: return
-        if (s.categoryId == null) selectSite(site) else { videoJob?.cancel(); _state.update { it.copy(loadError = null, next = emptyMap()) }; videoJob = viewModelScope.launch { loadPage(1) } }
+        if (s.categoryId == null) selectSite(site, fromCache = false) else { videoJob?.cancel(); _state.update { it.copy(loadError = null, next = emptyMap()) }; videoJob = viewModelScope.launch { loadPage(1) } }
     }
 
     fun loadMore() {

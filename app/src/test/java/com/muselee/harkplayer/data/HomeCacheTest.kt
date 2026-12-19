@@ -37,4 +37,14 @@ class HomeCacheTest {
         assertEquals(home, cache.home("plugin:a"))
         assertNull(cache.home("plugin:b"))
     }
+
+    @Test
+    fun eachSiteKeepsItsOwnHome() {
+        val cache = HomeCache(tmp.root)
+        val a = HomeCache.Home("plugin:a", emptyList(), emptyMap(), null, listOf(Vod("1", "甲")), 1, emptyMap())
+        val b = HomeCache.Home("plugin:b", emptyList(), emptyMap(), null, listOf(Vod("2", "乙")), 1, emptyMap())
+        cache.saveHome(a); cache.saveHome(b)
+        assertEquals(a, cache.home("plugin:a"))
+        assertEquals(b, cache.home("plugin:b"))
+    }
 }

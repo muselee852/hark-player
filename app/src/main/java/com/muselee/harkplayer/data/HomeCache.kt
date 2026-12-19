@@ -19,7 +19,8 @@ class HomeCache(private val dir: File) {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val subFile get() = File(dir, "subscription.json")
-    private val homeFile get() = File(dir, "home.json")
+    /** One file per source (user 12-19: switching back to a source showed a blank page and loaded again). */
+    private fun homeFile(siteKey: String) = File(dir, "home-" + Integer.toHexString(siteKey.hashCode()) + ".json")
 
     /** The config last loaded for exactly this subscription [text], with the urls that failed then. */
     fun subscription(text: String): Pair<SubscriptionConfig, List<String>>? = runCatching {
@@ -30,10 +31,10 @@ class HomeCache(private val dir: File) {
         write(subFile, json.encodeToString(Sub.serializer(), Sub(text, config, failed)))
 
     fun home(siteKey: String): Home? = runCatching {
-        json.decodeFromString(Home.serializer(), homeFile.readText()).takeIf { it.siteKey == siteKey }
+        json.decodeFromString(Home.serializer(), homeFile(siteKey).readText()).takeIf { it.siteKey == siteKey }
     }.getOrNull()
 
-    fun saveHome(home: Home) = write(homeFile, json.encodeToString(Home.serializer(), home))
+    fun saveHome(home: Home) = write(homeFile(home.siteKey), json.encodeToString(Home.serializer(), home))
 
     /** Write then rename, so a kill mid-write never leaves a half file behind. */
     private fun write(f: File, text: String) = runCatching {
