@@ -169,6 +169,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [fromCache]: show the home list saved on disk at once and refresh it quietly (subscription loads). */
     fun selectSite(site: Site, fromCache: Boolean = false) {
+        catLists.clear()
         _state.update {
             it.copy(site = site, categories = emptyList(), categoryId = null, videos = emptyList(),
                 page = 1, pageCount = 1, vodStack = emptyList(), loadError = null, filters = emptyMap(), picked = emptyMap(), next = emptyMap())
@@ -203,7 +204,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // User 12-19: going back to a 目录 seen this session shows its list as it was (all pages loaded so far),
+    // so its scroll spot — even near the bottom — still exists. Cleared when a source is (re)selected.
+    private data class CatList(val videos: List<Vod>, val page: Int, val pageCount: Int, val next: Map<String, String>, val picked: Map<String, String>)
+    private val catLists = HashMap<String, CatList>()
+
     fun selectCategory(id: String?) {
+        val cur = _state.value
+        val site = cur.site
+        if (site != null && cur.videos.isNotEmpty() && cur.loadError == null && !cur.loadingVideos)
+            catLists["${site.key}|${cur.categoryId}"] = CatList(cur.videos, cur.page, cur.pageCount, cur.next, cur.picked)
+        val kept = site?.let { catLists["${it.key}|$id"] }
+        if (kept != null) {
+            videoJob?.cancel()
+            _state.update { it.copy(categoryId = id, videos = kept.videos, page = kept.page, pageCount = kept.pageCount, next = kept.next, picked = kept.picked, loadError = null, loadingVideos = false) }
+            return
+        }
         _state.update { it.copy(categoryId = id, videos = emptyList(), page = 1, picked = emptyMap(), next = emptyMap(), loadError = null) }
         videoJob?.cancel()
         videoJob = viewModelScope.launch { loadPage(1) }
