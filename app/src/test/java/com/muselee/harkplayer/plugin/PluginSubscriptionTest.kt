@@ -65,6 +65,14 @@ class PluginSubscriptionTest {
         assertEquals("com.a", repo.loadSubscription("https://s.example.com/subscription.json").sites.single().api)
     }
 
+    @Test fun installedPluginIsNotDownloadedAgain() = runTest {
+        Plugins.install(bundle("com.a"))
+        val fetched = mutableListOf<String>()
+        val repo = Repository { url -> fetched += url; if (url.endsWith("subscription.json")) """{"plugins":[{"id":"com.a","manifest":"a.pandaplugin"}]}""" else bundle("com.a") }
+        assertEquals("com.a", repo.loadSubscription("https://s.example.com/subscription.json").sites.single().api)
+        assertEquals(listOf("https://s.example.com/subscription.json"), fetched)
+    }
+
     @Test fun severalSubscriptionsMergeAndOneFailing() = runTest {
         val repo = Repository { url ->
             when (url) {

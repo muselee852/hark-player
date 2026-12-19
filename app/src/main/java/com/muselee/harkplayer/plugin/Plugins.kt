@@ -39,6 +39,10 @@ object Plugins {
         val sub = PluginFormat.parseSubscription(o, url)
         val sites = mutableListOf<Site>()
         for (e in sub.plugins) {
+            // Already installed: use that copy with no download (startup and playback no longer wait on, or share the
+            // network with, re-downloading every plugin). New versions come from 一键更新插件.
+            val have = installed(e.id) ?: sourceId(e.manifest)?.let(::installed)
+            if (have != null) { sites += site(have); continue }
             val b = runCatching { installFrom(e.manifest, fetch) }.getOrElse { err ->
                 AppLog.w(TAG, "插件 ${e.name} 安装/更新失败：${err.message}")
                 // The subscription's `id` may differ from the bundle's manifest id: also look the copy up by its url.
