@@ -115,18 +115,14 @@ fun QuarkAccountUi() {
 
 @Composable
 private fun SpeedSettings() {
-    var threads by remember { mutableStateOf(QuarkAccount.threads.toString()) }
-    var maxThreads by remember { mutableStateOf(QuarkAccount.maxThreads.toString()) }
     var chunk by remember { mutableStateOf(QuarkAccount.chunkMb.toString()) }
     var ahead by remember { mutableStateOf(QuarkAccount.aheadGb.toString()) }
-    Text("夸克原画加速（起始线程会自动往上加，遇到 403 自动减）", style = MaterialTheme.typography.bodySmall)
+    Text("夸克原画加速：固定 16 线程", style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         @Composable fun field(label: String, value: String, set: (String) -> Unit, save: (Int) -> Unit) =
             OutlinedTextField(value = value, singleLine = true, label = { Text(label) }, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { v -> set(v.filter(Char::isDigit).take(2)); v.toIntOrNull()?.let(save) })
-        field("起始线程", threads, { threads = it }) { QuarkAccount.threads = it.coerceIn(1, 32) }
-        field("最多线程", maxThreads, { maxThreads = it }) { QuarkAccount.maxThreads = it.coerceIn(1, 32) }
         field("分块MB", chunk, { chunk = it }) { QuarkAccount.chunkMb = it.coerceIn(1, 64) }
         field("预读GB", ahead, { ahead = it }) { QuarkAccount.aheadGb = it.coerceIn(0, 10) }
     }
