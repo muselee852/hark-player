@@ -243,14 +243,21 @@ class ParallelProxy(
                     val need = (to - from + 1).toInt()
                     val bytes = ByteArray(need)
                     var n = 0
-                    r.body.byteStream().use { input ->
-                        while (n < need) {
-                            val k = input.read(bytes, n, minOf(64 * 1024, need - n))
-                            if (k < 0) break
-                            n += k
-                            up.netBytes.addAndGet(k.toLong())
+                    try {
+                        r.body.byteStream().use { input ->
+                            while (n < need) {
+                                val k = input.read(bytes, n, minOf(64 * 1024, need - n))
+                                if (k < 0) break
+                                n += k
+                                up.netBytes.addAndGet(k.toLong())
+                            }
+                            if (n == need && input.read() >= 0) throw IOException("long read")
                         }
-                        if (n == need && input.read() >= 0) throw IOException("long read")
+                    } catch (e: IOException) {
+                        // 0.8.40 logging only: what the server answered when a chunk breaks (PikPak "unexpected end of stream").
+                        AppLog.w("Proxy", "${up.name} 断流详情 Range=$from-$to HTTP ${r.code} ${r.protocol} " +
+                            "Content-Range=${r.header("Content-Range")} Content-Length=${r.header("Content-Length")} 已读=$n/$need")
+                        throw e
                     }
                     if (n != need) throw IOException("short read $n")
                     return bytes
