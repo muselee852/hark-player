@@ -72,6 +72,10 @@ class ParallelProxy(
         val busy = AtomicInteger(0)
         val netBytes = AtomicLong(0)
         @Volatile var prefetching = false
+        /** PikPak node switching (0.8.44): best 5 s rate seen on this stream, slow windows in a row, ticks since last switch. */
+        var peakRate = 0.0
+        var slowWindows = 0
+        var ticksOnNode = 0
         /** Playback chunks requested and not finished yet; read-ahead only uses connections playback leaves free. */
         val playInFlight = AtomicInteger(0)
         /** Bumped by every new player read (open / seek): older reads of this stream stop and free their connections. */
@@ -129,6 +133,10 @@ class ParallelProxy(
         streams[id] = Upstream(url, headers, source, name, tuning, aheadBytes).also { u ->
             u.size = knownSize
             contentType?.let { u.contentType = it }
+        }
+        PikPakNodes.parse(url)?.let { node ->
+            PikPakNodes.learn(node)
+            AppLog.i("Proxy", "$name：PikPak 节点 ${node.host}${PikPakNodes.limitMark(url).let { if (it.isEmpty()) "" else "（$it）" }}")
         }
         AppLog.i("Proxy", "$name：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${minOf(tuning.chunk, MAX_CHUNK) shr 20}MB，预读 ${aheadBytes shr 20}MB")
         return "http://127.0.0.1:$port/s/$id"
@@ -270,7 +278,7 @@ class ParallelProxy(
                 last = e
                 // Cancelled (seek / player closed): stop instead of retrying the request.
                 if (e is InterruptedException || Thread.currentThread().isInterrupted || call.isCanceled()) throw e
-                AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}")
+                AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}" + (if (up.isPikPak) "（节点 ${PikPakNodes.hostOf(up.url)}）" else ""))
                 if (e is ThrottledException) {
                     if (up.burst.stop()) AppLog.w("Proxy", "${up.name} 冲缓存时被限流，回到 ${up.tuning.maxThreads} 线程")
                     up.setLimit(up.tuner.onThrottle())
@@ -427,11 +435,35 @@ class ParallelProxy(
                     up.setLimit(after)
                     AppLog.i("Proxy", "${up.name} 加到 $after 线程（上一窗口 ${"%.1f".format(rate / 1048576)} MB/s）")
                 }
+                if (up.isPikPak) checkNode(up, rate, saturated)
                 if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.limit} 线程" +
                     "（播放占 ${up.playInFlight.get()}，预读占 ${up.aheadJobs.size}）")
             }
             last.keys.retainAll(streams.values.toSet())
         }
+    }
+
+    /**
+     * PikPak "换分店": when a node stays slow while the player is waiting (all connections busy) for 3 windows
+     * (15 s), move the stream to a sibling node; same signed link, only the host changes. Requests already
+     * running finish on the old node; new ones go to the new node.
+     */
+    private fun checkNode(up: Upstream, rate: Double, saturated: Boolean) {
+        val node = PikPakNodes.parse(up.url) ?: return
+        up.ticksOnNode++
+        if (!saturated) { up.slowWindows = 0; return }
+        PikPakNodes.record(node.host, rate)
+        up.peakRate = maxOf(up.peakRate, rate)
+        val slow = rate < SLOW_RATE || (rate < up.peakRate * 0.5 && up.peakRate - rate > 1_048_576)
+        up.slowWindows = if (slow) up.slowWindows + 1 else 0
+        if (up.slowWindows < 3 || up.ticksOnNode < 6) return
+        val current = PikPakNodes.median(node.host) ?: rate
+        val next = PikPakNodes.next(node, current) ?: return
+        up.url = PikPakNodes.rewrite(up.url, next)
+        up.slowWindows = 0
+        up.ticksOnNode = 0
+        AppLog.i("Proxy", "${up.name} 换节点 ${node.host}（${"%.1f".format(current / 1048576)} MB/s）→ ${next.host}" +
+            (PikPakNodes.median(next.host)?.let { "（之前测过 ${"%.1f".format(it / 1048576)} MB/s）" } ?: "（没测过）"))
     }
 
     private fun readLine(input: InputStream): String? {
@@ -448,6 +480,8 @@ class ParallelProxy(
     companion object {
         private val RAMP = listOf(1L shl 20, 2L shl 20, 4L shl 20)
         const val MAX_CHUNK = 4L shl 20
+        /** PikPak stream speed below this while the player waits counts as slow (see checkNode). */
+        const val SLOW_RATE = 512.0 * 1024
 
         /**
          * Splits [start, endIncl] into chunks: a short ramp (1, 2, 4 MB) after every open/seek, then fixed [chunk] sizes.
