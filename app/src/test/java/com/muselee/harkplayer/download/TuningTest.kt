@@ -47,12 +47,13 @@ class TuningTest {
         assertEquals(32, t.maxThreads)
     }
 
-    @Test fun pikPakLinksAlwaysGetEightConnections() {
-        // 12-19 log: PikPak links ran 16 connections and kept dropping; its CDN allows 8 per link.
+    @Test fun pikPakLinksGetSixConnectionsOfTwoMb() {
+        // 0.8.43: as the user's old app Panda 1.7.26 (smooth on the same links): 6 connections × 2 MB.
         val t = Tuning.forUrl("https://dl-z01a-0064.mypikpak.com/download/?fid=x", Tuning.DEFAULT)
-        assertEquals(8, t.threads)
-        assertEquals(8, t.maxThreads)
-        assertEquals(8, Tuning.forUrl("https://vod0001.mypikpak.net/a.mp4", Tuning(16, Tuning.MB, 16)).threads)
+        assertEquals(6, t.threads)
+        assertEquals(6, t.maxThreads)
+        assertEquals(2 * Tuning.MB, t.chunk)
+        assertEquals(6, Tuning.forUrl("https://vod0001.mypikpak.net/a.mp4", Tuning(16, Tuning.MB, 16)).threads)
         assertEquals(16, Tuning.forUrl("https://video-play.quark.cn/x", Tuning.DEFAULT).threads)
         assertEquals(16, Tuning.forUrl("https://notmypikpak.com/x", Tuning.DEFAULT).threads)
         assertEquals(16, Tuning.forUrl("", Tuning.DEFAULT).threads)

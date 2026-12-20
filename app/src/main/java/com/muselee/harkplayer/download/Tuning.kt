@@ -17,9 +17,12 @@ data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threa
         const val QUARK_CHUNK_MB = 16
         /** User 12-20: 打开和拖进度先拉高线程冲缓存，稳定后固定 16。32 = TVBox free-user Quark configs. */
         const val QUARK_BURST = 32
-        /** PikPak's cap per link (user 12-19: "上限8就调到8"). */
-        const val PIKPAK_THREADS = 8
-        val PIKPAK = Tuning(PIKPAK_THREADS, 8 * MB)
+        /**
+         * 0.8.43: 6 × 2 MB, exactly the user's old app Panda 1.7.26 (its PikPakProxy CONNECTIONS = 6, CHUNK = 2 MB),
+         * which played these PikPak links smoothly. At 8 × 4 MB the server cut every reply after a few hundred KB.
+         */
+        const val PIKPAK_THREADS = 6
+        val PIKPAK = Tuning(PIKPAK_THREADS, 2 * MB)
 
         fun isPikPak(url: String): Boolean {
             val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
