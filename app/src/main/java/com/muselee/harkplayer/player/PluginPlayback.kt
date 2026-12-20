@@ -73,7 +73,8 @@ object PluginPlayback {
     /** Whole size and Content-Type when the server answers a Range request (206 with a total), else null. */
     private fun rangeProbe(s: PluginStream): Pair<Long, String?>? {
         val req = Request.Builder().url(s.url).apply { s.headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=0-0").build()
-        return Http.client.newCall(req).execute().use { r ->
+        // Same client as the proxy's chunks (PikPak: HTTP/1.1 only), so the first chunk reuses this connection (0.8.45).
+        return ParallelProxy.get(Http.client).clientFor(s.url).newCall(req).execute().use { r ->
             if (r.code != 206) return@use null
             // 206 without a usable total: still ranged; -1 lets the proxy probe the size itself.
             val total = r.header("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: -1L

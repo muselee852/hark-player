@@ -88,6 +88,8 @@ class ParallelProxy(
          * 国宝 to 47:45 it spun for 1.5 min); they are cancelled here instead.
          */
         val calls: MutableSet<okhttp3.Call> = ConcurrentHashMap.newKeySet()
+        /** Ranges being downloaded now, by start: a second read of the same bytes waits for them instead of asking again. */
+        val loading = ConcurrentHashMap<Long, Pair<Long, java.util.concurrent.CompletableFuture<ByteArray>>>()
         /** Chunk size, at most 4 MB: at 16 connections × ~0.2 MB/s a 16 MB chunk took ~80 s, and the player waited for it. */
         val chunk: Long get() = minOf(tuning.chunk, MAX_CHUNK)
 
@@ -208,7 +210,10 @@ class ParallelProxy(
         // tens of seconds (up to limit × chunk MB) before the new position gets a single byte.
         val gen = up.generation.incrementAndGet()
         up.aheadJobs.values.forEach { it.cancel(true) }
-        up.calls.forEach { it.cancel() }
+        // 0.8.45: the first few MB keep downloading (the player comes back to them right after reading the index at the
+        // end); at most limit - 2 of them, so the new position still gets connections at once.
+        val keep = up.calls.filter { rangeStart(it) in 0 until HEAD_KEEP }.sortedBy { rangeStart(it) }.take(maxOf(0, up.limit - 2)).toSet()
+        up.calls.forEach { if (it !in keep) it.cancel() }
         up.readPos = start
         up.burst.start()
         if (up.burst.active) { up.setLimit(up.limit); AppLog.i("Proxy", "${up.name} @${start shr 20}MB：${up.limit} 线程冲缓存") }
@@ -224,6 +229,12 @@ class ParallelProxy(
         }
     }
 
+    private fun rangeStart(call: okhttp3.Call): Long =
+        call.request().header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: -1L
+
+    /** The client a stream's chunks use, so a check before playback leaves its connection open for the first chunk. */
+    fun clientFor(url: String): OkHttpClient = if (Tuning.isPikPak(url)) pikPakClient else client
+
     private fun request(up: Upstream, from: Long, to: Long) = Request.Builder().url(up.url)
         .apply { up.headers.forEach { (k, v) -> header(k, v) } }
         .header("Range", "bytes=$from-$to").build()
@@ -231,7 +242,16 @@ class ParallelProxy(
     private fun fetch(up: Upstream, from: Long, to: Long): ByteArray {
         val entry = up.entry
         if (entry != null && entry.has(from, to)) return entry.read(from, to)
-        val data = fetchNet(up, from, to)
+        // 0.8.45: a player opening a file reads the start, jumps to the index at the end, then comes back to the start
+        // (user's 12-21 log: that return cost 2.5–8.6 s because the start was downloaded a second time).
+        up.loading.entries.firstOrNull { (a, v) -> a <= from && v.first >= to }?.let { (a, v) ->
+            val got = try { v.second.get(120, TimeUnit.SECONDS) } catch (e: InterruptedException) { throw e } catch (_: Exception) { null }
+            if (got != null) return if (a == from && v.first == to) got else got.copyOfRange((from - a).toInt(), (to - a + 1).toInt())
+        }
+        val mine = java.util.concurrent.CompletableFuture<ByteArray>()
+        val owner = up.loading.putIfAbsent(from, to to mine) == null
+        val data = try { fetchNet(up, from, to).also { mine.complete(it) } } catch (e: Throwable) { mine.completeExceptionally(e); throw e }
+            finally { if (owner) up.loading.remove(from, to to mine) }
         if (entry != null) runCatching {
             BlockCache.makeRoom(data.size.toLong(), activeKeys())
             entry.write(from, data)
@@ -333,8 +353,10 @@ class ParallelProxy(
         } catch (_: Exception) {
             // Player closed the connection (seek / stop) or upstream failed; mpv reopens as needed.
         } finally {
-            pending.forEach { it.cancel(true) }
-            pool.shutdownNow()
+            // No interrupt (0.8.45): an interrupt aborts the socket read, which would also kill the start-of-file chunks
+            // kept across a seek. Chunks that must stop were cancelled at the seek; queued ones never start.
+            pending.forEach { it.cancel(false) }
+            pool.shutdown()
         }
     }
 
@@ -478,6 +500,8 @@ class ParallelProxy(
     }
 
     companion object {
+        /** Start of file kept downloading across a seek (0.8.45). */
+        const val HEAD_KEEP = 4L shl 20
         private val RAMP = listOf(1L shl 20, 2L shl 20, 4L shl 20)
         const val MAX_CHUNK = 4L shl 20
         /** PikPak stream speed below this while the player waits counts as slow (see checkNode). */
