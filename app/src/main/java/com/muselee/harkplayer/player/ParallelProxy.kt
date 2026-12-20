@@ -9,6 +9,7 @@ import com.muselee.harkplayer.download.ThrottledException
 import com.muselee.harkplayer.download.Tuning
 import com.muselee.harkplayer.log.AppLog
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -47,9 +48,12 @@ class ParallelProxy(
     private val threads: Int = 16,
     private val chunkSize: Long = 8L shl 20,
 ) {
+    private val pikPakClient: OkHttpClient by lazy { pikPakClientOf(client) }
+
     private inner class Upstream(@Volatile var url: String, @Volatile var headers: Map<String, String>, val source: MediaSource?,
                                  val name: String, val tuning: Tuning, val aheadBytes: Long) {
         @Volatile var size: Long = -1
+        val isPikPak: Boolean get() = Tuning.isPikPak(url)
         @Volatile var contentType: String = "application/octet-stream"
         @Volatile var entry: BlockCache.Entry? = null
         @Volatile var closed = false
@@ -204,7 +208,7 @@ class ParallelProxy(
     }
 
     private fun probe(up: Upstream) {
-        client.newCall(request(up, 0, 0)).execute().use { r ->
+        (if (up.isPikPak) pikPakClient else client).newCall(request(up, 0, 0)).execute().use { r ->
             if (r.code >= 400) throw IOException("HTTP ${r.code}")
             up.size = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: r.body.contentLength().takeIf { r.code == 200 } ?: throw IOException("unknown size")
@@ -232,7 +236,7 @@ class ParallelProxy(
         var last: Exception? = null
         repeat(3) { attempt ->
             up.acquire()
-            val call = client.newCall(request(up, from, to))
+            val call = (if (up.isPikPak) pikPakClient else client).newCall(request(up, from, to))
             up.calls += call
             try {
                 call.execute().use { r ->
@@ -478,6 +482,12 @@ class ParallelProxy(
         }
 
         @Volatile private var instance: ParallelProxy? = null
+        /**
+         * PikPak chunks over HTTP/1.1 only, so 8 ranges really are 8 separate connections (user's old app Panda 1.7.26,
+         * which plays the same PikPak links smoothly, does exactly this; with HTTP/2 they share one connection).
+         */
+        fun pikPakClientOf(base: OkHttpClient): OkHttpClient = base.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()
+
         fun get(client: OkHttpClient): ParallelProxy =
             instance ?: synchronized(this) { instance ?: ParallelProxy(client).also { instance = it } }
 
