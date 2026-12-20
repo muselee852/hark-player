@@ -71,8 +71,10 @@ class LogActivity : ComponentActivity() {
                         Row {
                             TextButton(onClick = { reload++ }) { Text("刷新") }
                             TextButton(onClick = {
-                                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("log", text.takeLast(200_000)))
-                                toast(this@LogActivity, "已复制")
+                                getSystemService(ClipboardManager::class.java).// Chat inputs keep only the first ~36 KB of a paste (user 12-20 got 06:42-07:17, not his 09:29 test),
+                                // so copy just the newest part; 分享 still sends the whole log as a file.
+                                setPrimaryClip(ClipData.newPlainText("log", text.takeLast(30_000)))
+                                toast(this@LogActivity, "已复制最新一段；要完整日志请点「分享」")
                             }) { Text("复制") }
                             TextButton(onClick = { shareLog(text) }) { Text("分享") }
                             TextButton(onClick = { AppLog.clear(); text = "已清空" }) { Text("清空") }
