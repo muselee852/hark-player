@@ -1,5 +1,6 @@
 package com.muselee.harkplayer.ui
 
+import com.muselee.harkplayer.plugin.Plugins
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -48,7 +49,7 @@ fun PikPakAccount() {
         runCatching { PikPak.login(user.trim(), pass, captcha) }
             .onSuccess { r ->
                 when (r) {
-                    is PikPak.LoginResult.Ok -> { loggedIn = true; pass = "" }
+                    is PikPak.LoginResult.Ok -> { loggedIn = true; pass = ""; Plugins.reset() }
                     is PikPak.LoginResult.NeedVerify -> verifyUrl = r.url
                 }
             }
@@ -59,9 +60,9 @@ fun PikPakAccount() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (loggedIn) {
             Text("已登录：${PikPak.username}", style = MaterialTheme.typography.bodyMedium)
-            Text("分享视频会临时秒存到网盘取完整地址，播放/下载结束后自动彻底删除；“引用保存”只在本机记一条记录。",
+            Text("分享视频会临时秒存到网盘取完整地址，播放/下载结束后自动彻底删除；“引用保存”只在本机记一条记录。片源插件也用这个账号。",
                 style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { PikPak.logout(); loggedIn = false }) { Text("退出登录") }
+            OutlinedButton(onClick = { PikPak.logout(); loggedIn = false; Plugins.reset() }) { Text("退出登录") }
         } else {
             OutlinedTextField(value = user, onValueChange = { user = it }, singleLine = true, label = { Text("邮箱 / 手机号") },
                 modifier = Modifier.fillMaxWidth())

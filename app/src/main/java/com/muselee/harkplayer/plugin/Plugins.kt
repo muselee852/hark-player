@@ -151,7 +151,10 @@ object Plugins {
 
     fun host(id: String): PluginHost = hosts.getOrPut(id) {
         val b = installed(id) ?: throw PluginException("E_INTERNAL", "插件 $id 未安装")
-        PluginHost(b.manifest, dirOf(id), { settings(id) }, { AppLog.i("$TAG:${b.manifest.name}", it) }, Http.client)
+        PluginHost(b.manifest, dirOf(id), {
+            val (user, pass) = com.muselee.harkplayer.data.PikPak.pluginLogin
+            AppAccounts.withPikPak(b.manifest.settings.map { it.key }.toSet(), settings(id), user, pass)
+        }, { AppLog.i("$TAG:${b.manifest.name}", it) }, Http.client)
     }
 
     private fun drop(id: String) { runtimes.remove(id)?.close(); hosts.remove(id) }

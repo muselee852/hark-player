@@ -173,6 +173,7 @@ object PikPak {
         val body = buildJsonObject { put("captcha_token", captchaToken); put("client_id", CLIENT_ID); put("username", user); put("password", password) }
         val o = call(headers(Request.Builder().url("$USER/v1/auth/signin?client_id=$CLIENT_ID")).post(body.toString().toRequestBody(JSON_TYPE)).build())
         saveToken(o, user)
+        prefs.edit().putString("password", password).apply()
         AppLog.i("PikPak", "登录成功：$user")
         LoginResult.Ok
     }
@@ -196,7 +197,12 @@ object PikPak {
         }
     }
 
-    fun logout() { accessToken = ""; prefs.edit().remove("access_token").remove("refresh_token").remove("user_id").apply() }
+    fun logout() { accessToken = ""; prefs.edit().remove("access_token").remove("refresh_token").remove("user_id").remove("password").apply() }
+
+    /** Username and password for plugins (user 12-16: log in once in 设置, every plugin uses the account); blank when logged out.
+     *  Plugins sign in on their own: sharing our refresh_token would break one side, PikPak invalidates it on each refresh. */
+    val pluginLogin: Pair<String, String> get() =
+        if (loggedIn) username to prefs.getString("password", "").orEmpty() else "" to ""
 
     // ---------- shares ----------
     class ShareSession(val link: PikLink, val passCodeToken: String, val rootFiles: List<PikFile>)
