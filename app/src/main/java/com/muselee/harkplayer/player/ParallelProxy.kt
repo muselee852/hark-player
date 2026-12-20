@@ -231,64 +231,8 @@ class ParallelProxy(
         return data
     }
 
-    /**
-     * 0.8.42 PikPak only: its server cuts each response after ~50-900 KB (0.8.41 log, HTTP/1.1, correct 206 headers).
-     * Restarting the whole chunk from zero never finished it; keep what arrived and ask only for the rest.
-     * Three breaks in a row with no new bytes still give up, as before.
-     */
-    private fun fetchNetResuming(up: Upstream, from: Long, to: Long): ByteArray {
-        val need = (to - from + 1).toInt()
-        val bytes = ByteArray(need)
-        var n = 0
-        var fails = 0
-        var last: Exception? = null
-        while (fails < 3) {
-            val before = n
-            up.acquire()
-            val call = (if (up.isPikPak) pikPakClient else client).newCall(request(up, from + n, to))
-            up.calls += call
-            try {
-                call.execute().use { r ->
-                    if (Tuning.isThrottle(r.code)) throw ThrottledException(r.code)
-                    if (r.code != 206 && !(r.code == 200 && n == 0)) throw IOException("HTTP ${r.code}")
-                    r.body.byteStream().use { input ->
-                        while (n < need) {
-                            val k = input.read(bytes, n, minOf(64 * 1024, need - n))
-                            if (k < 0) break
-                            n += k
-                            up.netBytes.addAndGet(k.toLong())
-                        }
-                        if (n == need && input.read() >= 0) throw IOException("long read")
-                    }
-                    if (n != need) throw IOException("short read $n")
-                    return bytes
-                }
-            } catch (e: Exception) {
-                last = e
-                if (e is InterruptedException || Thread.currentThread().isInterrupted || call.isCanceled()) throw e
-                if (n > before) {
-                    fails = 0
-                    AppLog.i("Proxy", "${up.name} 区段 $from 断了，已下 ${n shr 10}/${need shr 10}KB，接着下：${e.message}")
-                } else {
-                    fails++
-                    AppLog.w("Proxy", "${up.name} 区段 $from 第 $fails 次失败（没下到新数据）：${e.message}")
-                }
-                if (e is ThrottledException) {
-                    up.setLimit(up.tuner.onThrottle())
-                    AppLog.w("Proxy", "${up.name} 被限流，降到 ${up.tuner.limit} 线程")
-                }
-            } finally {
-                up.calls -= call
-                up.release()
-            }
-            if (n == before) Thread.sleep(if (last is ThrottledException) 1500L * fails else 300L * fails)
-        }
-        throw last ?: IOException("fetch failed")
-    }
-
     private fun fetchNet(up: Upstream, from: Long, to: Long): ByteArray {
         if (up.url.isEmpty()) throw IOException("没有网络地址（只播缓存）")
-        if (up.isPikPak || resumeAllForTests) return fetchNetResuming(up, from, to)
         var last: Exception? = null
         repeat(3) { attempt ->
             up.acquire()
@@ -542,9 +486,6 @@ class ParallelProxy(
          * PikPak chunks over HTTP/1.1 only, so 8 ranges really are 8 separate connections (user's old app Panda 1.7.26,
          * which plays the same PikPak links smoothly, does exactly this; with HTTP/2 they share one connection).
          */
-        /** Tests only: use the resuming fetch for every link (test upstreams are not PikPak hosts). */
-        @Volatile internal var resumeAllForTests = false
-
         fun pikPakClientOf(base: OkHttpClient): OkHttpClient = base.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()
 
         fun get(client: OkHttpClient): ParallelProxy =
