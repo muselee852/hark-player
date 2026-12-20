@@ -7,13 +7,16 @@ package com.muselee.harkplayer.download
  * PikPak links (*.mypikpak.com / .net): fixed 8 — its CDN serves one link to at most 8 connections (more get 503).
  * Everything else (incl. Quark guest preview links): fixed 16 × 8 MB.
  */
-data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threads) {
+/** [burst] > [threads]: playback opens and every seek start with [burst] connections, then settle (see [BurstPolicy]). */
+data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threads, val burst: Int = 0) {
     companion object {
         const val MB = 1L shl 20
         val DEFAULT = Tuning(16, 8 * MB)
         const val QUARK_THREADS = 16
         const val QUARK_MAX_THREADS = 16
         const val QUARK_CHUNK_MB = 16
+        /** User 12-20: 打开和拖进度先拉高线程冲缓存，稳定后固定 16。32 = TVBox free-user Quark configs. */
+        const val QUARK_BURST = 32
         /** PikPak's cap per link (user 12-19: "上限8就调到8"). */
         const val PIKPAK_THREADS = 8
         val PIKPAK = Tuning(PIKPAK_THREADS, 8 * MB)
@@ -34,6 +37,29 @@ data class Tuning(val threads: Int, val chunk: Long, val maxThreads: Int = threa
 
         fun isThrottle(code: Int) = code == 403 || code == 429
     }
+}
+
+/**
+ * Burst after open / seek (user 12-20): [burst] connections until [leadBytes] are cached ahead of the read position
+ * or [maxMs] passed, then [steady]. A 403/429 ends the burst at once.
+ */
+class BurstPolicy(private val burst: Int, private val steady: Int, private val leadBytes: Long = 256L shl 20,
+                  private val maxMs: Long = 90_000, private val clock: () -> Long = System::currentTimeMillis) {
+    @Volatile private var since = -1L
+    val active: Boolean get() = since >= 0
+    val limit: Int get() = if (active) burst else steady
+
+    /** Open / seek. No-op when [burst] is not above [steady]. */
+    fun start() { since = if (burst > steady) clock() else -1L }
+
+    /** True once, when the burst just ended. [lead]: bytes cached right after the read position (-1 = unknown). */
+    fun check(lead: Long): Boolean {
+        if (!active) return false
+        if (lead >= leadBytes || clock() - since >= maxMs) { since = -1L; return true }
+        return false
+    }
+
+    fun stop(): Boolean { val was = active; since = -1L; return was }
 }
 
 /** Upstream answered 403/429: the server is rate limiting, so slow down instead of hammering it. */

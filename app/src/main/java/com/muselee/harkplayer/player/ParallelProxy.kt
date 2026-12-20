@@ -1,6 +1,7 @@
 package com.muselee.harkplayer.player
 
 import com.muselee.harkplayer.download.BlockCache
+import com.muselee.harkplayer.download.BurstPolicy
 import com.muselee.harkplayer.download.ConcurrencyTuner
 import com.muselee.harkplayer.download.DownloadCenter
 import com.muselee.harkplayer.download.MediaSource
@@ -55,8 +56,13 @@ class ParallelProxy(
         /** Last byte position the player asked for / was sent. */
         @Volatile var readPos = 0L
         val tuner = ConcurrencyTuner(tuning.threads, 2, tuning.maxThreads)
-        /** Connection budget: maxThreads permits, (max - limit) of them parked. */
-        val gate = Semaphore(tuning.maxThreads, true)
+        val burst = BurstPolicy(tuning.burst, tuning.maxThreads)
+        /** Connections in use now: the burst count after open / seek, else the tuner's. */
+        val limit: Int get() = if (burst.active) burst.limit else tuner.limit
+        /** Most connections this stream can ever use. */
+        val poolSize: Int get() = maxOf(tuning.maxThreads, tuning.burst)
+        /** Connection budget: poolSize permits, (poolSize - limit) of them parked. */
+        val gate = Semaphore(maxOf(tuning.maxThreads, tuning.burst), true)
         private var parked = 0
         private var owedPark = 0
         val busy = AtomicInteger(0)
@@ -77,10 +83,10 @@ class ParallelProxy(
         /** Chunk size, at most 4 MB: at 16 connections × ~0.2 MB/s a 16 MB chunk took ~80 s, and the player waited for it. */
         val chunk: Long get() = minOf(tuning.chunk, MAX_CHUNK)
 
-        init { setLimit(tuner.limit) }
+        init { setLimit(limit) }
 
         @Synchronized fun setLimit(target: Int) {
-            val wantParked = tuning.maxThreads - target
+            val wantParked = poolSize - target
             while (parked + owedPark < wantParked) { if (gate.tryAcquire()) parked++ else owedPark++ }
             while (parked + owedPark > wantParked) { if (owedPark > 0) owedPark-- else { parked--; gate.release() } }
         }
@@ -192,6 +198,8 @@ class ParallelProxy(
         up.aheadJobs.values.forEach { it.cancel(true) }
         up.calls.forEach { it.cancel() }
         up.readPos = start
+        up.burst.start()
+        if (up.burst.active) { up.setLimit(up.limit); AppLog.i("Proxy", "${up.name} @${start shr 20}MB：${up.limit} 线程冲缓存") }
         pump(up, start, endIncl, out, gen)
     }
 
@@ -253,6 +261,7 @@ class ParallelProxy(
                 if (e is InterruptedException || Thread.currentThread().isInterrupted || call.isCanceled()) throw e
                 AppLog.w("Proxy", "${up.name} 区段 $from 第 ${attempt + 1} 次失败：${e.message}")
                 if (e is ThrottledException) {
+                    if (up.burst.stop()) AppLog.w("Proxy", "${up.name} 冲缓存时被限流，回到 ${up.tuning.maxThreads} 线程")
                     up.setLimit(up.tuner.onThrottle())
                     AppLog.w("Proxy", "${up.name} 被限流，降到 ${up.tuner.limit} 线程")
                 }
@@ -266,7 +275,7 @@ class ParallelProxy(
     }
 
     private fun pump(up: Upstream, start: Long, endIncl: Long, out: OutputStream, gen: Int) {
-        val pool: ExecutorService = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
+        val pool: ExecutorService = Executors.newFixedThreadPool(up.poolSize) { r -> Thread(r, "proxy-dl").apply { isDaemon = true } }
         val pending = ArrayDeque<Future<ByteArray>>()
         val plan = planChunks(start, endIncl, up.chunk).iterator()
         // done() also runs for a chunk cancelled before it started, so the count never leaks.
@@ -288,7 +297,7 @@ class ParallelProxy(
             var first = true
             while (pending.isNotEmpty()) {
                 val data = awaitChunk(pending.removeFirst(), up, gen)
-                refill(up.tuner.limit)
+                refill(up.limit)
                 out.write(data)
                 out.flush()
                 pos += data.size
@@ -331,7 +340,7 @@ class ParallelProxy(
         if (up.aheadBytes <= 0 || up.source == null || up.url.isEmpty()) return
         synchronized(up) { if (up.prefetching) return; up.prefetching = true }
         thread(isDaemon = true, name = "proxy-ahead") {
-            val pool = Executors.newFixedThreadPool(up.tuning.maxThreads) { r -> Thread(r, "proxy-ahead-dl").apply { isDaemon = true } }
+            val pool = Executors.newFixedThreadPool(up.poolSize) { r -> Thread(r, "proxy-ahead-dl").apply { isDaemon = true } }
             val inflight = up.aheadJobs
             var lastLog = 0L
             try {
@@ -339,10 +348,10 @@ class ParallelProxy(
                     val entry = up.entry
                     if (entry == null || entry.complete || DownloadCenter.isCaching(up.source.key)) { Thread.sleep(2000); continue }
                     val ahead = minOf(up.aheadBytes, BlockCache.limitBytes / 2)
-                    val from = up.readPos + up.chunk * up.tuner.limit
+                    val from = up.readPos + up.chunk * up.limit
                     val block = entry.firstMissing((from / BlockCache.BLOCK).toInt().coerceAtMost(entry.blockCount))
                     val chunkStart = block * BlockCache.BLOCK
-                    if (block < 0 || chunkStart - up.readPos > ahead || inflight.size + up.playInFlight.get() >= up.tuner.limit ||
+                    if (block < 0 || chunkStart - up.readPos > ahead || inflight.size + up.playInFlight.get() >= up.limit ||
                         up.gate.availablePermits() == 0) {
                         Thread.sleep(300); continue
                     }
@@ -383,19 +392,31 @@ class ParallelProxy(
             Thread.sleep(5000)
             tick++
             for (up in streams.values) {
+                if (up.burst.active) {
+                    val e = up.entry
+                    val lead = if (e == null || up.size <= 0) -1L else {
+                        val first = (up.readPos / BlockCache.BLOCK).toInt().coerceAtMost(e.blockCount)
+                        val miss = e.firstMissing(first)
+                        (if (miss < 0) up.size else miss * BlockCache.BLOCK) - up.readPos
+                    }
+                    if (up.burst.check(lead)) {
+                        up.setLimit(up.tuner.limit)
+                        AppLog.i("Proxy", "${up.name} 缓存领先 ${maxOf(0, lead) shr 20}MB，回到固定 ${up.tuner.limit} 线程")
+                    }
+                }
                 val total = up.netBytes.get()
                 val delta = total - (last[up] ?: total)
                 last[up] = total
                 if (delta <= 0) continue
                 val rate = delta / 5.0
-                val saturated = up.busy.get() >= up.tuner.limit
+                val saturated = up.busy.get() >= up.limit
                 val before = up.tuner.limit
                 val after = up.tuner.onWindow(rate, saturated)
-                if (after != before) {
+                if (after != before && !up.burst.active) {
                     up.setLimit(after)
                     AppLog.i("Proxy", "${up.name} 加到 $after 线程（上一窗口 ${"%.1f".format(rate / 1048576)} MB/s）")
                 }
-                if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.tuner.limit} 线程" +
+                if (tick % 6 == 0) AppLog.i("Proxy", "实测 ${up.name}：${"%.1f".format(rate / 1048576)} MB/s，${up.limit} 线程" +
                     "（播放占 ${up.playInFlight.get()}，预读占 ${up.aheadJobs.size}）")
             }
             last.keys.retainAll(streams.values.toSet())
