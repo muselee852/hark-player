@@ -67,8 +67,9 @@ object QuarkAccount {
         set(v) = prefs.edit().putInt("ahead_gb", v).apply()
 
     // User 12-19: "就改成16线程固定，不增不减" — always 16 connections, never raised or lowered.
-    // User 12-20: open and every seek first burst to 32, then back to the fixed 16 (playback only).
-    fun tuning() = Tuning.of(Tuning.QUARK_MAX_THREADS, chunkMb, Tuning.QUARK_MAX_THREADS).copy(burst = Tuning.QUARK_BURST)
+    // 12-20: the 32-connection burst (0.8.38) made Quark worse: total stayed ~3 MB/s, so each in-order chunk came
+    // twice as slowly. Back to the fixed 16; BurstPolicy stays unused until the total speed itself is fixed.
+    fun tuning() = Tuning.of(Tuning.QUARK_MAX_THREADS, chunkMb, Tuning.QUARK_MAX_THREADS)
 
     /** Headers the CDN wants for original links and transcoded segments (full cookie, else 412). */
     fun linkHeaders() = mapOf("Cookie" to cookie, "User-Agent" to PC_UA, "Referer" to REFERER)
