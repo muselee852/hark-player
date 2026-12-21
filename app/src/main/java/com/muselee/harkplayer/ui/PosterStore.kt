@@ -55,15 +55,38 @@ object PosterStore {
     private val misses = java.util.concurrent.atomic.AtomicInteger()
     private val saved = java.util.concurrent.atomic.AtomicInteger()
 
-    /** The stored poster, or null when it is not there yet or the store did not answer. */
-    internal fun get(url: String): ByteArray? = runCatching {
-        client.newCall(Request.Builder().url(BASE + key(url)).build()).execute().use { r ->
-            if (r.isSuccessful) r.body.bytes().takeIf(::isWebp) else null
+    /**
+     * Store unreachable (no answer, not a plain "not there yet"): after 3 in a row it is skipped for 5 minutes,
+     * so covers go straight to their original link instead of each waiting for the store (user 12-21).
+     */
+    class Breaker(private val limit: Int = 3, private val pauseMs: Long = 5 * 60_000L, private val now: () -> Long = System::currentTimeMillis) {
+        private var fails = 0
+        private var until = 0L
+        @Synchronized fun open(): Boolean = now() < until
+        @Synchronized fun ok() { fails = 0 }
+        /** True when this failure starts a pause. */
+        @Synchronized fun failed(): Boolean {
+            if (++fails < limit) return false
+            until = now() + pauseMs; fails = 0
+            return true
         }
-    }.getOrNull().also { if (it != null) count(hits) else count(misses) }
+    }
+    private val breaker = Breaker()
+
+    /** The stored poster, or null when it is not there yet or the store did not answer. */
+    internal fun get(url: String): ByteArray? {
+        if (breaker.open()) return null
+        return runCatching {
+            client.newCall(Request.Builder().url(BASE + key(url)).build()).execute().use { r ->
+                breaker.ok()
+                if (r.isSuccessful) r.body.bytes().takeIf(::isWebp) else null
+            }
+        }.onFailure { if (breaker.failed()) AppLog.w("Poster", "海报库连不上，先跳过 5 分钟") }.getOrNull().also { if (it != null) count(hits) else count(misses) }
+    }
 
     /** Shrink [original] and send it to the store, in the background, once per cover per app run. */
     internal fun upload(url: String, original: ByteArray) {
+        if (breaker.open()) return
         val k = key(url)
         if (!sent.add(k)) return
         scope.launch {

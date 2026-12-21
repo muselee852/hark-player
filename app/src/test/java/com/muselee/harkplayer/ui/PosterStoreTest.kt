@@ -20,4 +20,14 @@ class PosterStoreTest {
         assertFalse(PosterStore.isWebp(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
         assertFalse(PosterStore.isWebp(ByteArray(4)))
     }
+
+    @Test fun breakerSkipsStoreAfterThreeFailuresForFiveMinutes() {
+        var t = 0L
+        val b = PosterStore.Breaker(now = { t })
+        b.failed(); b.failed(); assertFalse(b.open())
+        b.ok(); b.failed(); b.failed(); assertFalse(b.open()) // an answer in between resets the count
+        b.failed(); assertTrue(b.open())
+        t += 5 * 60_000L - 1; assertTrue(b.open())
+        t += 1; assertFalse(b.open())
+    }
 }
