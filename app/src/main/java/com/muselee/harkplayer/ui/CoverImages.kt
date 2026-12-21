@@ -84,7 +84,9 @@ object CoverImages {
                     CoverLog.failed(request.data.toString(), result.throwable)
             }).components {
                 add(AesCoverFetcher.Factory())
-                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+                val network = OkHttpNetworkFetcherFactory(callFactory = { client })
+                add(PosterStore.FetcherImpl.Factory(network)) // phone cache → poster store → original link (user 12-21)
+                add(network)
             }.diskCache {
                 // Covers live inside the one 12 GB cache (user 12-19: shared with videos, up to 2 GB of it for
                 // pictures). Their size counts toward the 12 GB; past 2 GB the least recently seen covers go,
