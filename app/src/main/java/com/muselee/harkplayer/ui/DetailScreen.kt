@@ -178,6 +178,14 @@ internal fun Episodes(names: List<String>, current: Int, onPlay: (Int) -> Unit) 
 @Composable
 private fun Children(vod: Vod, loading: Boolean, vm: MainViewModel) {
     val context = LocalContext.current
+    // A folder whose items are all episodes (第N集 / EP03 …): number buttons like 选集, in episode order.
+    val nums = remember(vod.children) { com.muselee.harkplayer.data.EpisodeNo.all(vod.children.map { it.name }) }
+    if (nums != null) {
+        val order = nums.indices.sortedBy { nums[it] }
+        Episodes(order.map { nums[it].toString() }, -1) { i -> vm.openVod(context, vod.children[order[i]]) }
+        if (vod.nextPage != null && !loading) OutlinedButton(onClick = vm::loadMoreChildren, modifier = Modifier.fillMaxWidth()) { Text("加载更多") }
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         vod.children.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
