@@ -24,6 +24,8 @@ object PlayerLauncher {
 
     /** Opened from a show before its stream is known: the player waits (cover + spinner) for [playlist]. */
     const val EXTRA_PENDING = "pending"
+    /** Opened from a file in a folder: play full screen at once, back goes straight back to the folder (user 12-22). */
+    const val EXTRA_FULL = "full"
     private const val EXTRA_SEQ = "launch_seq"
 
     @Volatile private var seq = 0
@@ -89,10 +91,11 @@ object PlayerLauncher {
      * Opens the player page for a show right away, in portrait with its details under the video; the stream
      * follows through [playlist] (same core: loads in place; other core: replaces this one).
      */
-    fun pending(context: Context, name: String) {
+    fun pending(context: Context, name: String, full: Boolean = false) {
         context.startActivity(
             Intent(context, PlayerActivity::class.java)
                 .putExtra(EXTRA_NAME, name)
+                .putExtra(EXTRA_FULL, full)
                 .putExtra(EXTRA_PENDING, true)
                 .putExtra(EXTRA_SESSION, true)
                 .putExtra(EXTRA_SEQ, ++seq)

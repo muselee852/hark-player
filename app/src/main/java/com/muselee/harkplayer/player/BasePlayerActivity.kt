@@ -66,6 +66,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
     var videoRatio by mutableStateOf(0f)
     /** Fullscreen while staying in portrait: how a vertical video fills the screen. */
     var portraitFull by mutableStateOf(false)
+    /** Full screen only (opened from a folder): no page with details under the video; leaving full screen closes. */
+    var fullOnly = false; private set
     var switching by mutableStateOf<String?>(null)
     var pip by mutableStateOf(false)
     var locked by mutableStateOf(false)
@@ -140,7 +142,9 @@ abstract class BasePlayerActivity : ComponentActivity() {
         if (pendingMode && PlayerLauncher.replacedBeforeShown(intent)) { finishQuietly(); return }
         // One player at a time: a new one (other core / other episode) replaces the old, with no close animation
         // (the new page looks the same, so the switch is invisible).
+        fullOnly = intent?.getBooleanExtra(PlayerLauncher.EXTRA_FULL, false) == true
         current?.get()?.takeIf { it !== this && !it.isFinishing }?.let { old ->
+            if (old.fullOnly) fullOnly = true
             replacedLandscape = old.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             old.finishQuietly()
         }
@@ -151,6 +155,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     protected fun startChrome() {
         requestedOrientation = if (portraitCapable && !replacedLandscape) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (fullOnly && !replacedLandscape) portraitFull = true // black full screen until the picture says which way
         onEpisodeStarted()
         // Under-video page follows the phone (light by day, dark by night); the video area stays black.
         setContent { AppTheme(dark = isSystemInDarkTheme()) { PlayerScreen(this) } }
@@ -388,6 +393,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
         if (vertical == verticalVideo) return
         verticalVideo = vertical
         if (!vertical) portraitFull = false
+        if (!vertical && fullOnly) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         // A vertical video fills the whole screen at once, like short-drama apps (user 12-19: "像红果一样整屏竖播").
         else if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) portraitFull = true
     }
@@ -404,6 +410,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     }
 
     fun toggleOrientation(fullscreen: Boolean) {
+        if (fullscreen && fullOnly) { finish(); return } // no details page to go back to: back to the folder
         // Vertical video: fullscreen = fill the screen in portrait (like short-drama apps), no rotation.
         if (fullscreen && portraitFull) { portraitFull = false; return }
         if (!fullscreen && verticalVideo) { portraitFull = true; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT; return }

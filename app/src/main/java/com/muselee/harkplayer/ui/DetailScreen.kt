@@ -182,14 +182,14 @@ private fun Children(vod: Vod, loading: Boolean, vm: MainViewModel) {
     val nums = remember(vod.children) { com.muselee.harkplayer.data.EpisodeNo.all(vod.children.map { it.name }) }
     if (nums != null) {
         val order = nums.indices.sortedBy { nums[it] }
-        Episodes(order.map { nums[it].toString() }, -1) { i -> vm.openVod(context, vod.children[order[i]]) }
+        Episodes(order.map { nums[it].toString() }, -1) { i -> vm.openVod(context, vod.children[order[i]], full = true) }
         if (vod.nextPage != null && !loading) OutlinedButton(onClick = vm::loadMoreChildren, modifier = Modifier.fillMaxWidth()) { Text("加载更多") }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         vod.children.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(context, c) } }
+                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(context, c, full = true) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }

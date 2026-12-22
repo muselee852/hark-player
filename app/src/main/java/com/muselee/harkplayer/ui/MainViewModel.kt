@@ -378,7 +378,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * underneath), the detail loads, and the resume episode (or episode 1) starts playing in place.
      * A plugin list-mode detail (a folder of sub-items) opens the 详情 grid instead.
      */
-    fun openVod(context: android.content.Context, item: Vod) {
+    fun openVod(context: android.content.Context, item: Vod, full: Boolean = false) {
         val st = _state.value
         val vod = if (item.siteKey.isNotEmpty()) item else item.copy(siteKey = st.selectedVod?.siteKey ?: st.site?.key.orEmpty())
         val session = com.muselee.harkplayer.player.PlaybackSession
@@ -387,8 +387,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.let { folder -> _state.update { it.copy(vodStack = it.vodStack + folder) }; return }
         com.muselee.harkplayer.player.PlayTiming.start("「${vod.name}」")
         val id = session.prepare(infoOf(vod), onFavorite = { toggleFavorite(vod) },
-            onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item) })
-        com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name)
+            onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item, full) })
+        com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name, full)
         if (vod.sources.isNotEmpty()) { autoPlay(context, vod, id); return }
         val site = siteOf(vod) ?: run { session.fail("这个片源已不在订阅里"); return }
         val memoKey = com.muselee.harkplayer.data.DetailMemo.key(site.key, vod.id)
