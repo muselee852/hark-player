@@ -443,13 +443,14 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     }
 
     override fun onDestroy() {
-        main.removeCallbacksAndMessages(null)
-        if (!switched) cleanupTemp(intent)
+        // Stop mpv's events first, then drop what they already posted, then destroy (no call after destroy()).
         if (::mpv.isInitialized) {
             mpv.removeLogObserver(logObserver)
             mpv.removeObserver(this)
-            mpv.destroy()
         }
+        main.removeCallbacksAndMessages(null)
+        if (!switched) cleanupTemp(intent)
+        if (::mpv.isInitialized) mpv.destroy()
         super.onDestroy()
     }
 }

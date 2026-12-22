@@ -75,9 +75,24 @@ class PluginRuntime(val bundle: PluginBundle, val host: PluginHost) {
 
     private fun <T> run(timeoutSec: Long, step: String? = null, f: () -> T): T {
         if (dead) throw PluginException("E_INTERNAL", "插件已停用")
-        val future = thread.submit(Callable(f))
+        // The clock starts when the call really runs, not while it waits behind another call on the plugin's
+        // single thread (that wait wrongly "timed out" and restarted the plugin).
+        val started = java.util.concurrent.atomic.AtomicLong(0)
+        val future = thread.submit(Callable { started.set(System.nanoTime()); f() })
+        val queuedSince = System.nanoTime()
         return try {
-            future.get(timeoutSec, TimeUnit.SECONDS)
+            var result: T? = null
+            var done = false
+            while (!done) {
+                try { result = future.get(250, TimeUnit.MILLISECONDS); done = true }
+                catch (t: TimeoutException) {
+                    val s = started.get()
+                    val ranMs = if (s == 0L) 0 else (System.nanoTime() - s) / 1_000_000
+                    val queuedMs = (System.nanoTime() - queuedSince) / 1_000_000
+                    if (ranMs >= timeoutSec * 1000 || (s == 0L && queuedMs >= 120_000)) throw t
+                }
+            }
+            @Suppress("UNCHECKED_CAST") (result as T)
         } catch (e: TimeoutException) {
             // QuickJS cannot be interrupted from outside; abandon this context and its thread.
             dead = true
