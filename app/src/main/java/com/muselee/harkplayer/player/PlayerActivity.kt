@@ -82,7 +82,8 @@ class PlayerActivity : BasePlayerActivity() {
         val loadControl = DefaultLoadControl.Builder()
             // After a stall, wait for 15 s of video (was 4 s): on a link barely faster than the film's bitrate this is
             // one pause and then a smooth stretch, not "play a few seconds, stall" over and over.
-            .setBufferDurationsMs(20_000, 60_000, 2_000, 15_000)
+            // Start after 4 s (was 2 s): with 2 s the picture came and then spun at 00:02 (19× in one log, 12-22).
+            .setBufferDurationsMs(20_000, 60_000, 4_000, 15_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 

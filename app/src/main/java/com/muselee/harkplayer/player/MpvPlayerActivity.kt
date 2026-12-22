@@ -135,8 +135,16 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
     }
 
     private val logObserver = object : MPVLib.LogObserver {
+        private var last = ""; private var repeats = 0
         override fun logMessage(prefix: String, level: Int, text: String) {
-            AppLog.w("mpv", "[$prefix] ${text.trimEnd()}")
+            // The same line over and over (1,400× "Error decoding audio", buffer overflow notes) pushed everything
+            // useful out of the shared log: write it once, then how often it repeated.
+            if (prefix == "overflow") return
+            val line = "[$prefix] ${text.trimEnd()}"
+            if (line == last) { repeats++; return }
+            if (repeats > 0) AppLog.w("mpv", "（上一条又重复 $repeats 次）")
+            last = line; repeats = 0
+            AppLog.w("mpv", line)
         }
     }
 
