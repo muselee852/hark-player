@@ -72,6 +72,8 @@ class ParallelProxy(
         val busy = AtomicInteger(0)
         val netBytes = AtomicLong(0)
         @Volatile var prefetching = false
+        /** The file's last MB was asked for alongside its start (index at the end: no start → end → start wait). */
+        @Volatile var tailAsked = false
         /** PikPak node switching (0.8.44): best 5 s rate seen on this stream, slow windows in a row, ticks since last switch. */
         var peakRate = 0.0
         var slowWindows = 0
@@ -209,11 +211,18 @@ class ParallelProxy(
         // A player reads one stream over one connection at a time, so a new read is a seek: the previous read's
         // chunks and the read-ahead around the old position would otherwise keep every connection busy for
         // tens of seconds (up to limit × chunk MB) before the new position gets a single byte.
+        // Opening at the start: fetch the end too, at the same time. Many files keep their index there, and the
+        // player otherwise waits for the start, then the end, then the start again (3–5 s each on PikPak, log 12-22).
+        if (start == 0L && !up.tailAsked && size > 4 * TAIL && up.entry != null && up.url.isNotEmpty()) {
+            up.tailAsked = true
+            thread(isDaemon = true, name = "proxy-tail") { runCatching { fetch(up, size - TAIL, size - 1) } }
+        }
         val gen = up.generation.incrementAndGet()
         up.aheadJobs.values.forEach { it.cancel(true) }
         // 0.8.45: the first few MB keep downloading (the player comes back to them right after reading the index at the
         // end); at most limit - 2 of them, so the new position still gets connections at once.
-        val keep = up.calls.filter { rangeStart(it) in 0 until HEAD_KEEP }.sortedBy { rangeStart(it) }.take(maxOf(0, up.limit - 2)).toSet()
+        val keep = up.calls.filter { rangeStart(it).let { r -> r in 0 until HEAD_KEEP || (up.size > 0 && r >= up.size - TAIL) } }
+            .sortedBy { rangeStart(it).let { r -> if (up.size > 0 && r >= up.size - TAIL) -1L else r } }.take(maxOf(0, up.limit - 2)).toSet()
         up.calls.forEach { if (it !in keep) it.cancel() }
         up.readPos = start
         up.burst.start()
@@ -503,6 +512,8 @@ class ParallelProxy(
     companion object {
         /** Start of file kept downloading across a seek (0.8.45). */
         const val HEAD_KEEP = 4L shl 20
+        /** How much of a file's end is fetched with its start. */
+        const val TAIL = 1L shl 20
         private val RAMP = listOf(1L shl 20, 2L shl 20, 4L shl 20)
         const val MAX_CHUNK = 4L shl 20
         /** PikPak stream speed below this while the player waits counts as slow (see checkNode). */
