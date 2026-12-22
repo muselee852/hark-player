@@ -105,14 +105,21 @@ object BlockCache {
         return sharedBytes
     }
 
-    /** Frees space so [incoming] more bytes fit under the limit, deleting least recently used entries except [keep]. */
+    /** Keys a download is writing right now (never deleted to make room, whoever asks). */
+    val busy: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Keys being played right now (set by the playback proxy). */
+    @Volatile var playing: () -> Set<String> = { emptySet() }
+
+    /** Frees space so [incoming] more bytes fit under the limit, deleting least recently used entries except [keep],
+     *  anything a download is writing and anything being played (a download and a video no longer delete each other). */
     @Synchronized
     fun makeRoom(incoming: Long, keep: Set<String>) {
         var used = usedBytes() + sharedUsed()
         if (used + incoming <= limitBytes) return
+        val playingNow = runCatching { playing() }.getOrDefault(emptySet())
         for (m in list().sortedBy { it.meta.lastUsed }) {
             if (used + incoming <= limitBytes) break
-            if (m.meta.key in keep) continue
+            if (m.meta.key in keep || m.meta.key in busy || m.meta.key in playingNow) continue
             used -= m.cachedBytes
             AppLog.i("Cache", "缓存超过 ${limitBytes shr 30}GB，删除最久未用：${m.meta.name}")
             delete(m.meta.key)

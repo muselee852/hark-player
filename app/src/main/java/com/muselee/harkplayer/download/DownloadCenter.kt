@@ -199,7 +199,8 @@ object DownloadCenter {
         var windowBytes = got.get(); var windowTime = lastTime; var windowSaturated = true
         AppLog.i("Download", "${t.name}：起始 ${tuning.threads} 线程（最多 ${tuning.maxThreads}）× ${tuning.chunk shr 20}MB")
         set(t.id) { it.copy(size = size, done = got.get(), progress = got.get().toFloat() / size) }
-        coroutineScope {
+        BlockCache.busy += src.key
+        try { coroutineScope {
             (0 until tuning.maxThreads).map { worker ->
                 async {
                     while (true) {
@@ -249,7 +250,7 @@ object DownloadCenter {
                     }
                 }
             }.awaitAll()
-        }
+        } } finally { BlockCache.busy -= src.key }
         if (!entry.complete) throw IOException("缓存不完整")
         entry.file
     }

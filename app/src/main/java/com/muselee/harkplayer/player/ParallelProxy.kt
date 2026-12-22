@@ -120,6 +120,7 @@ class ParallelProxy(
             }
         }
         thread(isDaemon = true, name = "proxy-tuner") { tunerLoop() }
+        com.muselee.harkplayer.download.BlockCache.playing = { activeKeys() }
     }
 
     /**

@@ -98,7 +98,8 @@ object HlsCache {
             var done = d.listFiles { f -> f.name.startsWith("seg_") }.orEmpty().size
             var bytes = d.listFiles { f -> f.name.startsWith("seg_") }.orEmpty().sumOf { it.length() }
             val gate = Semaphore(16)
-            coroutineScope {
+            BlockCache.busy += src.key
+            try { coroutineScope {
                 pl.segments.mapIndexed { i, s ->
                     async {
                         val f = File(d, "seg_%05d.ts".format(i))
@@ -120,7 +121,7 @@ object HlsCache {
                         }
                     }
                 }.awaitAll()
-            }
+            } } finally { BlockCache.busy -= src.key }
             // Local playlist for FFmpeg (file + crypto protocols).
             val sb = StringBuilder("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:${pl.segments.maxOf { it.duration }.toInt() + 1}\n#EXT-X-MEDIA-SEQUENCE:${pl.mediaSequence}\n")
             var lastKey: String? = "-"; var lastMap: String? = null
