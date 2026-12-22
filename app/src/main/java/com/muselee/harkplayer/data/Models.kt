@@ -95,6 +95,8 @@ data class Vod(
     val typeName: String = "",
     /** Key of the [Site] this item came from (set when a detail page opens it). */
     val siteKey: String = "",
+    /** Plugin detail's `currentEpisodeId`: the episode that was tapped (a file opened in a folder brings its siblings). */
+    val currentEpisodeId: String = "",
 )
 
 /**

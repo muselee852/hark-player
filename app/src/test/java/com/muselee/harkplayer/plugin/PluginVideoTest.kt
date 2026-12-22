@@ -35,6 +35,13 @@ class PluginVideoTest {
         assertEquals("第2集", v.sources[0].episodes[1].name)
     }
 
+    @Test fun detailKeepsTheTappedEpisode() {
+        val v = PluginVideo.detail(o("""{"title":"第六集.mp4","lines":[{"name":"PikPak","episodes":[{"id":"video:a","name":"第七集.mp4"},
+            {"id":"video:b","name":"第六集.mp4"}]}],"currentEpisodeId":"video:b"}"""), "p1", "id1", "video")
+        assertEquals("video:b", v.currentEpisodeId)
+        assertEquals(1, v.sources[0].episodes.indexOfFirst { it.playId == v.currentEpisodeId })
+    }
+
     @Test fun detailBlocksAreShown() {
         val v = PluginVideo.detail(o("""{"title":"T","blocks":[{"type":"text","text":"正文"},{"type":"image","url":"https://i/1.jpg"},
             {"type":"video","url":"https://v/1.mkv","format":"mkv","caption":"正片","headers":{"User-Agent":"UA"}},{"type":"weird"}]}"""), "p1", "id1", "video")

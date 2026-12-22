@@ -65,7 +65,7 @@ object PluginVideo {
             sources = sources, pluginId = pluginId, picHeaders = headers(o["coverHeaders"]), children = children,
             nextPage = if (more) (o["nextPage"] as? JsonPrimitive)?.intOrNull ?: (page + 1) else null,
             nextCursor = if (more) o.s("nextCursor").ifEmpty { o.s("cursor") }.ifEmpty { null } else null,
-            images = images,
+            images = images, currentEpisodeId = o.s("currentEpisodeId"),
         )
     }
 
