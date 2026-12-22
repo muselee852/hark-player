@@ -388,11 +388,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name)
         if (vod.sources.isNotEmpty()) { autoPlay(context, vod, id); return }
         val site = siteOf(vod) ?: run { session.fail("这个片源已不在订阅里"); return }
+        val memoKey = com.muselee.harkplayer.data.DetailMemo.key(site.key, vod.id)
+        val memo = com.muselee.harkplayer.data.DetailMemo.get(memoKey)
+        if (memo != null) {
+            // Opened before this session: show it at once, refresh quietly for next time.
+            com.muselee.harkplayer.player.PlayTiming.mark("详情（已存）")
+            if (memo.sources.isEmpty() && memo.children.isNotEmpty()) {
+                session.dismiss()
+                _state.update { it.copy(vodStack = it.vodStack + memo) }
+            } else autoPlay(context, memo, id)
+            viewModelScope.launch {
+                runCatching { repo.detail(site, vod.id) }.getOrNull()?.let { d ->
+                    // A folder the user paged further keeps its longer list.
+                    val fresh = d.withListHints(vod)
+                    val cur = com.muselee.harkplayer.data.DetailMemo.get(memoKey)
+                    if (cur == null || cur.children.size <= fresh.children.size) com.muselee.harkplayer.data.DetailMemo.put(memoKey, fresh)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repo.detail(site, vod.id) }
                 .onSuccess { d ->
                     com.muselee.harkplayer.player.PlayTiming.mark("详情加载")
                     val full = d?.withListHints(vod) ?: vod
+                    com.muselee.harkplayer.data.DetailMemo.put(memoKey, full)
                     if (!session.isCurrent(id)) return@onSuccess
                     if (full.sources.isEmpty() && full.children.isNotEmpty()) {
                         session.dismiss()
@@ -434,6 +454,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val added = d?.children.orEmpty().filter { c -> vod.children.none { it.id == c.id } }
                     // Stop paging when a page brings nothing new (guards against plugins that always say hasMore).
                     replaceTop(vod) { it.copy(children = it.children + added, nextPage = d?.nextPage?.takeIf { added.isNotEmpty() }, nextCursor = d?.nextCursor) }
+                    _state.value.selectedVod?.let { com.muselee.harkplayer.data.DetailMemo.put(com.muselee.harkplayer.data.DetailMemo.key(site.key, it.id), it) }
                     _state.update { it.copy(loadingDetail = false) }
                 }
                 .onFailure { e -> _state.update { it.copy(loadingDetail = false, message = "加载失败：${e.message}") } }
