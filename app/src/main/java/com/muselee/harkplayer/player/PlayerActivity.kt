@@ -111,7 +111,7 @@ class PlayerActivity : BasePlayerActivity() {
 
         return ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(NoRetryOnRefusal()))
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
                 setAudioAttributes(
