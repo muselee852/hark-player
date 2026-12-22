@@ -192,7 +192,16 @@ class PluginHost(
             val needsBody = method in setOf("POST", "PUT", "PATCH", "DELETE")
             rb.method(method, if (body != null || needsBody) (body ?: ByteArray(0)).toRequestBody(contentType?.toMediaTypeOrNull()) else null)
             val (code, hdrs, bytes) = try {
-                client.newCall(rb.build()).execute().use { r ->
+                // A broken connection setup (TLS handshake / connect) is tried once more at once
+                // instead of failing the whole open with raw error text (log 12-22).
+                val call = { client.newCall(rb.build()).execute() }
+                val resp = try { call() } catch (e: IOException) {
+                    // Only failures before the request went out (a POST must never be sent twice).
+                    if (e is InterruptedIOException || !(e is javax.net.ssl.SSLHandshakeException || e is java.net.ConnectException)) throw e
+                    log("↻ $what 连接没建好，马上重试一次：${e.message}")
+                    call()
+                }
+                resp.use { r ->
                     saveCookies(Cookie.parseAll(url, r.headers))
                     val data = readCapped(r.body.byteStream(), MAX_BODY + 1)
                     if (data.size > MAX_BODY) throw PluginException("E_NETWORK", "响应超过 20MB")
