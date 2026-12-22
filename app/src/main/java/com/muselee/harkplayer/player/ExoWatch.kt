@@ -39,7 +39,10 @@ class ExoWatch(private val scope: CoroutineScope) {
                 val p = player() ?: return@launch
                 AppLog.w("Exo", "$title：$sec 秒还没出画面，状态 ${stateName(p.playbackState)}，" +
                     "已缓冲 ${(p.bufferedPosition - p.currentPosition).coerceAtLeast(0) / 1000} 秒，正在加载=${p.isLoading}，" +
-                    "已完成加载 $loads 次、出错 $errors 次，最近一次：$lastLoad")
+                    "已完成加载 $loads 次、出错 $errors 次，最近一次：$lastLoad；" +
+                    // Ready with plenty buffered yet no picture (12-22 第六集, 49 s): paused, held back, or no picture size?
+                    "要播=${p.playWhenReady}，在播=${p.isPlaying}，暂停原因=${p.playbackSuppressionReason}，" +
+                    "位置 ${p.currentPosition / 1000} 秒，画面 ${p.videoSize.width}x${p.videoSize.height}")
             }
         }
     }
