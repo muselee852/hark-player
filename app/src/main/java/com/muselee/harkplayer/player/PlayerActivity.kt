@@ -291,6 +291,7 @@ class PlayerActivity : BasePlayerActivity() {
         durationMs = if (live || exo.isCurrentMediaItemLive || exo.duration == C.TIME_UNSET) 0 else exo.duration
         playing = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
         buffering = exo.playbackState == Player.STATE_BUFFERING
+        aheadMs = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0)
     }
 
     override fun playIndex(i: Int) {

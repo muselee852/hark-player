@@ -88,6 +88,10 @@ abstract class BasePlayerActivity : ComponentActivity() {
     private var lastProgressAt = 0L
     /** The next episode was asked to get ready (once per episode). */
     private var nextPrefetched = false
+    /** How far ahead the player has buffered (ms); -1 = this core does not say. */
+    protected var aheadMs = -1L
+    /** Episodes after this one whose address was asked for (window grows with buffer health, see [AheadWindow]). */
+    private var aheadAsked = 0
     private var indicatorJob: Job? = null
     private var promptJob: Job? = null
     private var switchJob: Job? = null
@@ -160,7 +164,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
     protected fun onEpisodeStarted() {
         introChecked = false
         outroDone = false
-        nextPrefetched = false
+        nextPrefetched = false; aheadAsked = 0
         skipPrompt = null
         error = null
         switching = null
@@ -189,6 +193,11 @@ abstract class BasePlayerActivity : ComponentActivity() {
             if (dur > 0) introChecked = true
             if (p == SkipPrompt.OUTRO) outroDone = true
             if (p != null) showSkipPrompt(p)
+        }
+        // Once it really plays, find the next episodes' addresses (no bytes), more of them the healthier the buffer.
+        if (playing && sessionMode && hasNext() && !(internalTitles.size == nav.episodes.size && internalTitles.size > 1)) {
+            val d = AheadWindow.depth(aheadMs, pos, dur, buffering)
+            if (d > aheadAsked) { aheadAsked = d; PlaybackSession.ahead(nav.line, nav.episode, d) }
         }
         // ~2 minutes before the hand-over, fetch the next episode's stream so 自动下一集 starts at once.
         // Not for a list the player already holds in full (it switches by itself).

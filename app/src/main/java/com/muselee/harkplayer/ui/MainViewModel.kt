@@ -437,7 +437,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A single episode tapped in a folder may bring the whole series: start the episode that was tapped.
         // Even when history says another episode (it may have been saved by the old wrong start, log 12-22 20:14).
         val tapped = vod.sources.withIndex().firstNotNullOfOrNull { (l, src) ->
-            src.episodes.indexOfFirst { it.name == vod.name }.takeIf { it >= 0 }?.let { l to it } }
+            src.episodes.indexOfFirst { vod.currentEpisodeId.isNotEmpty() && it.playId == vod.currentEpisodeId }.takeIf { it >= 0 }?.let { l to it } }
+            ?: vod.sources.withIndex().firstNotNullOfOrNull { (l, src) ->
+                src.episodes.indexOfFirst { it.name == vod.name }.takeIf { it >= 0 }?.let { l to it } }
         val pick = tapped ?: com.muselee.harkplayer.player.DetailInfo.startPick(vod.sources.map { it.name }, vod.sources.map { it.episodes.size },
             seen?.sourceName, seen?.episodeIndex)
             ?: run { session.fail("这部没有可播放的地址，可以点「换源」去别的片源找找。"); return }
@@ -512,8 +514,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val nextReady = com.muselee.harkplayer.player.PrefetchSlots<com.muselee.harkplayer.player.PluginPlayback.Ready>()
     private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
     private var aheadJob: kotlinx.coroutines.Job? = null
+    @Volatile private var aheadDepth = 0
+    private var aheadBase = ""
     private val aheadStreams = com.muselee.harkplayer.player.PrefetchSlots<com.muselee.harkplayer.plugin.PluginStream>()
-    private val AHEAD = 5
     private fun episodeKey(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) = "${vod.siteKey}|${vod.id}|${source.name}|$index"
 
     /** Finds an episode's stream in the background without opening a player; [playPlugin] / [playSpider] use it when it is ready. */
@@ -527,22 +530,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { prepareAhead(vod, source, index, warm = true) }
     }
 
-    /** After an episode starts: find the streams of the next [AHEAD] one by one (no bytes downloaded), like 小果影视. */
-    private fun prefetchAhead(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
-        aheadJob?.cancel()
-        if (source.episodes.size < 2) return
+    /**
+     * While an episode plays well, find the addresses of up to [depth] episodes after it, one by one, 300 ms apart
+     * (小果影视 playback_preloader). Address only: no size check, no proxy, nothing downloads. A failure skips that episode and waits 8 s.
+     */
+    private fun prefetchAhead(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int, depth: Int) {
         val pluginId = vod.pluginId ?: return
+        aheadDepth = depth
+        val base = "${vod.siteKey}|${vod.id}|${source.name}|$index"
+        if (aheadJob?.isActive == true && aheadBase == base) return // the running loop reads the new depth
+        aheadJob?.cancel(); aheadBase = base
         aheadJob = viewModelScope.launch {
-            for (i in index + 1..minOf(index + AHEAD, source.episodes.size - 1)) {
+            var i = index + 1
+            while (i <= minOf(index + aheadDepth, source.episodes.size - 1)) {
                 val key = episodeKey(vod, source, i)
                 val ep = source.episodes[i]
-                if (ep.playId == null || nextReady.has(key) || aheadStreams.has(key)) continue
-                kotlinx.coroutines.delay(300)
-                // Only the address: no size check and no proxy, so nothing downloads and the playing episode keeps
-                // all the speed (12-22 20:14: proxies made here started reading ahead and playback fell to 0.1 MB/s).
-                runCatching { com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first() }
-                    .onSuccess { aheadStreams.put(key, it); com.muselee.harkplayer.log.AppLog.i("Play", "已提前找到地址：${vod.name} ${ep.name}") }
-                    .onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e }
+                if (ep.playId != null && !nextReady.has(key) && !aheadStreams.has(key)) {
+                    kotlinx.coroutines.delay(if (i == index + 1) 120 else 300)
+                    val r = runCatching { com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first() }
+                    r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    if (r.isSuccess) { aheadStreams.put(key, r.getOrThrow()); com.muselee.harkplayer.log.AppLog.i("Play", "已提前找到地址：${vod.name} ${ep.name}") }
+                    else { com.muselee.harkplayer.log.AppLog.w("Play", "提前找地址失败，跳过这一集：${r.exceptionOrNull()?.message}"); kotlinx.coroutines.delay(8_000) }
+                }
+                i++
             }
         }
     }
@@ -620,7 +630,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             vod.sources.map { com.muselee.harkplayer.player.PlaybackSession.Line(it.name, it.episodes.map { e -> e.name }) },
             vod.sources.indexOf(source).coerceAtLeast(0), index) { ctx, l, e -> vod.sources.getOrNull(l)?.let { playEpisode(ctx, vod, it, e) } }
         com.muselee.harkplayer.player.PlaybackSession.prefetcher = { l, e -> vod.sources.getOrNull(l)?.let { prefetchEpisode(vod, it, e) } }
-        if (vod.pluginId != null || site?.isSpider == true) prefetchAhead(vod, source, index)
+        com.muselee.harkplayer.player.PlaybackSession.aheader = { l, e, d -> vod.sources.getOrNull(l)?.let { prefetchAhead(vod, it, e, d) } }
         when {
             vod.pluginId != null -> playPlugin(context, vod, source, index)
             site != null && site.isSpider -> playSpider(context, site, vod, source, index)

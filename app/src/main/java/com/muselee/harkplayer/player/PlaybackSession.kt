@@ -43,7 +43,7 @@ object PlaybackSession {
         this.onFavorite = onFavorite
         this.onChangeSource = onChangeSource
         this.restart = restart
-        lines = emptyList(); line = 0; episode = 0; opener = null; prefetcher = null; vodName = info.name
+        lines = emptyList(); line = 0; episode = 0; opener = null; prefetcher = null; aheader = null; vodName = info.name
         failure = null; dismissed = false
         return ++openId
     }
@@ -99,6 +99,11 @@ object PlaybackSession {
 
     /** Set by the detail screen with [begin]: makes an episode ready ahead (the player calls [prefetch] near the end). */
     var prefetcher: ((Int, Int) -> Unit)? = null
+
+    /** Set with [prefetcher]: finds the addresses of the [depth] episodes after [episode] (the player calls [ahead]). */
+    var aheader: ((Int, Int, Int) -> Unit)? = null
+
+    fun ahead(line: Int, episode: Int, depth: Int) { if (lines.getOrNull(line) != null) aheader?.invoke(line, episode, depth) }
 
     fun prefetch(line: Int, episode: Int) {
         if (lines.getOrNull(line)?.episodes?.getOrNull(episode) != null) prefetcher?.invoke(line, episode)
