@@ -148,13 +148,16 @@ internal object CoverLog : okhttp3.Interceptor {
             throw e
         }
         val ms = System.currentTimeMillis() - t0
+        // "Not in the poster store yet" is normal (the original link is tried next, Poster counts it): it is not a
+        // failed cover, and it used to fill the 200 warning lines so the real failures never showed (log 12-22).
+        if (res.code == 404 && chain.request().url.toString().startsWith(PosterStore.BASE)) return res
         note(res.isSuccessful, host, "HTTP ${res.code}", ms)
         return res
     }
 
     /** Downloaded but could not be shown (not an image, cancelled decode, AES failure). */
     fun failed(data: String, e: Throwable) {
-        if (e is kotlinx.coroutines.CancellationException) return
+        if (e is kotlinx.coroutines.CancellationException || data.isBlank()) return // blank = the item has no cover
         val host = runCatching { android.net.Uri.parse(data).host }.getOrNull() ?: "?"
         if (written.incrementAndGet() <= 200) AppLog.w("Cover", "封面显示失败 $host：${e.javaClass.simpleName} ${e.message ?: ""}".trim())
     }
