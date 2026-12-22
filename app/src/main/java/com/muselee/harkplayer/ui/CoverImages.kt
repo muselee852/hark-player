@@ -114,7 +114,23 @@ object CoverImages {
             runCatching {
                 java.io.File(dir, saved.name + ".tmp").apply { writeBytes(plain); renameTo(saved) }
             }
+            trimAes(options.context.cacheDir, dir)
             SourceFetchResult(ImageSource(Buffer().write(plain), options.fileSystem), null, DataSource.NETWORK)
+        }
+
+        companion object {
+            private val writes = java.util.concurrent.atomic.AtomicInteger()
+
+            /** Pictures stay within 2 GB together (covers + decrypted covers): oldest-seen decrypted ones go first. */
+            fun trimAes(cacheDir: java.io.File, dir: java.io.File) {
+                if (writes.incrementAndGet() % 50 != 1) return // measured now and then, not on every cover
+                runCatching {
+                    val covers = java.io.File(cacheDir, "covers").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
+                    var total = covers + files.sumOf { it.length() }
+                    for (f in files) { if (total <= (2L shl 30)) break; total -= f.length(); f.delete() }
+                }
+            }
         }
 
         class Factory : Fetcher.Factory<Uri> {
