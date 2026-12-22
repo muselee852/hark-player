@@ -57,7 +57,9 @@ object PluginPlayback {
             val exo = MediaTypes.guess(stream.url) == androidx.media3.common.MimeTypes.APPLICATION_M3U8
             return Ready(name, name, stream.url, !exo, stream.headers)
         }
-        val range = withContext(Dispatchers.IO) { runCatching { rangeProbe(stream) }.getOrNull() }
+        // The plugin told us the size (PikPak): no separate check, the first chunk is the first trip (saves ~3 s).
+        val range = if (stream.size > 0) stream.size to null
+        else withContext(Dispatchers.IO) { runCatching { rangeProbe(stream) }.getOrNull() }
         PlayTiming.mark("检查分段请求")
         val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
         if (range == null) {

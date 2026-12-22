@@ -230,8 +230,12 @@ object Plugins {
         return PluginVideo.detail(o, id, vodId, type, page)
     }
 
-    suspend fun play(id: String, line: String, episodeId: String, vodId: String): List<PluginStream> {
-        val o = call(id, "play", mapOf("line" to JsonPrimitive(line), "episodeId" to JsonPrimitive(episodeId), "id" to JsonPrimitive(vodId)))
+    /** [background]: the app is getting it ready ahead, nobody waits (a plugin may do slow tidy-up then, not now). */
+    suspend fun play(id: String, line: String, episodeId: String, vodId: String, background: Boolean = false): List<PluginStream> {
+        val o = call(id, "play", buildMap {
+            put("line", JsonPrimitive(line)); put("episodeId", JsonPrimitive(episodeId)); put("id", JsonPrimitive(vodId))
+            if (background) put("background", JsonPrimitive(true))
+        })
         listOf("subtitles", "danmaku", "skip").filter { o[it] != null }.takeIf { it.isNotEmpty() }
             ?.let { AppLog.i(TAG, "$id.play 返回了 $it，本 App 暂不支持，已忽略") }
         return PluginVideo.streams(o).ifEmpty { throw PluginException("E_PARSE", "插件没有返回可播放的地址") }

@@ -42,6 +42,11 @@ class PluginVideoTest {
         assertEquals(1, v.sources[0].episodes.indexOfFirst { it.playId == v.currentEpisodeId })
     }
 
+    @Test fun streamSizeIsKeptWhenGiven() {
+        assertEquals(319077094L, PluginVideo.streams(o("""{"url":"https://v/a.mp4","size":319077094}"""))[0].size)
+        assertEquals(-1L, PluginVideo.streams(o("""{"url":"https://v/a.mp4"}"""))[0].size)
+    }
+
     @Test fun detailBlocksAreShown() {
         val v = PluginVideo.detail(o("""{"title":"T","blocks":[{"type":"text","text":"正文"},{"type":"image","url":"https://i/1.jpg"},
             {"type":"video","url":"https://v/1.mkv","format":"mkv","caption":"正片","headers":{"User-Agent":"UA"}},{"type":"weird"}]}"""), "p1", "id1", "video")

@@ -15,7 +15,9 @@ import kotlinx.serialization.json.longOrNull
 
 /** One playable stream from play() (idj1 §4). [unsupported]: declared stream features this app ignores. */
 data class PluginStream(val name: String, val url: String, val format: String, val headers: Map<String, String>,
-                        val expiresAt: Long?, val unsupported: List<String>)
+                        val expiresAt: Long?, val unsupported: List<String>,
+                        /** Whole file size in bytes when the plugin knows it (PikPak does): the app then skips its own size check. */
+                        val size: Long = -1)
 
 /** Maps idj1 video / shortdrama / live results onto the app's models. Pure: no I/O. */
 object PluginVideo {
@@ -74,7 +76,8 @@ object PluginVideo {
         val u = url(st.s("url")) ?: return@mapNotNull null
         PluginStream(st.s("name"), u, format(st.s("format"), u), headers(st["headers"]),
             (st["expiresAt"] as? JsonPrimitive)?.longOrNull,
-            listOf("proxy", "hlsManifest", "hls", "key").filter { st[it] != null && st[it] !is kotlinx.serialization.json.JsonNull })
+            listOf("proxy", "hlsManifest", "hls", "key").filter { st[it] != null && st[it] !is kotlinx.serialization.json.JsonNull },
+            st.s("size").toLongOrNull()?.takeIf { it > 0 } ?: -1)
     }
 
     /** Declared format, else guessed from the url; "m3u8" is "hls". */
