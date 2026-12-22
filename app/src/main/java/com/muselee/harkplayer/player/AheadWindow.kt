@@ -7,7 +7,7 @@ package com.muselee.harkplayer.player
  */
 object AheadWindow {
     fun depth(aheadMs: Long, positionMs: Long, durationMs: Long, buffering: Boolean): Int {
-        if (buffering) return 0
+        if (buffering || positionMs < 3_000) return 0 // not playing well yet: the current episode gets everything
         if (aheadMs < 0) return if (positionMs >= 20_000) 1 else 0
         val pastHalf = durationMs > 0 && positionMs * 2 >= durationMs
         return when {
@@ -15,8 +15,7 @@ object AheadWindow {
             aheadMs >= 15_000 || (pastHalf && aheadMs >= 8_000) -> 4
             aheadMs >= 12_000 || (pastHalf && aheadMs >= 5_000) -> 3
             aheadMs >= 8_000 -> 2
-            positionMs >= 3_000 -> 1
-            else -> 0
+            else -> 1
         }
     }
 }
