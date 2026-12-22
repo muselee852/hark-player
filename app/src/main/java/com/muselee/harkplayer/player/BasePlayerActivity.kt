@@ -390,10 +390,16 @@ abstract class BasePlayerActivity : ComponentActivity() {
         if (width <= 0 || height <= 0) return
         videoRatio = width.toFloat() / height
         val vertical = height > width
+        // Opened from a folder: always full screen, the picture decides which way (wide → landscape, tall → portrait).
+        if (fullOnly) {
+            val want = if (vertical) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            portraitFull = vertical
+            if (requestedOrientation != want) requestedOrientation = want
+        }
         if (vertical == verticalVideo) return
         verticalVideo = vertical
+        if (fullOnly) return
         if (!vertical) portraitFull = false
-        if (!vertical && fullOnly) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         // A vertical video fills the whole screen at once, like short-drama apps (user 12-19: "像红果一样整屏竖播").
         else if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) portraitFull = true
     }
@@ -480,7 +486,8 @@ abstract class BasePlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         // Left before anything played: the open still running in the app must not start a player afterwards.
-        if (waiting && isFinishing && current?.get() === this) PlaybackSession.abandon()
+        // Same while another episode was loading (选集 / next): leaving means leaving.
+        if ((waiting || switching != null) && isFinishing && current?.get() === this) PlaybackSession.abandon()
         removeOnPictureInPictureModeChangedListener(pipListener)
         PlaybackService.stop(this)
         if (current?.get() === this) current = null
