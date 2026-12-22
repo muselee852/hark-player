@@ -504,18 +504,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingResumeMs = 0L
     private fun takeResume(): Long = pendingResumeMs.also { pendingResumeMs = 0 }
 
-    /** The next episode, made ready ~2 minutes before the current one ends (stream found, first bytes cached). */
-    private val nextReady = com.muselee.harkplayer.player.PrefetchSlot<com.muselee.harkplayer.player.PluginPlayback.Ready>()
+    /** Episodes made ready ahead: the next 5 get their stream found once one plays; the next one also gets its first bytes ~2 minutes before the end. */
+    private val nextReady = com.muselee.harkplayer.player.PrefetchSlots<com.muselee.harkplayer.player.PluginPlayback.Ready>()
+    private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private var aheadJob: kotlinx.coroutines.Job? = null
+    private val AHEAD = 5
     private fun episodeKey(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) = "${vod.siteKey}|${vod.id}|${source.name}|$index"
 
     /** Finds an episode's stream in the background without opening a player; [playPlugin] / [playSpider] use it when it is ready. */
     private fun prefetchEpisode(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         val key = episodeKey(vod, source, index)
-        if (nextReady.has(key)) return
+        nextReady.peek(key)?.let { r ->
+            // Found ahead already: only its first bytes are still missing.
+            if (warmed.add(key)) viewModelScope.launch { runCatching { com.muselee.harkplayer.player.PluginPlayback.warm(r) } }
+            return
+        }
+        viewModelScope.launch { prepareAhead(vod, source, index, warm = true) }
+    }
+
+    /** After an episode starts: find the streams of the next [AHEAD] one by one (no bytes downloaded), like 小果影视. */
+    private fun prefetchAhead(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
+        aheadJob?.cancel()
+        if (source.episodes.size < 2) return
+        aheadJob = viewModelScope.launch {
+            for (i in index + 1..minOf(index + AHEAD, source.episodes.size - 1)) {
+                kotlinx.coroutines.delay(300)
+                if (!nextReady.has(episodeKey(vod, source, i))) prepareAhead(vod, source, i, warm = false)
+            }
+        }
+    }
+
+    private suspend fun prepareAhead(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int, warm: Boolean) {
+        val key = episodeKey(vod, source, index)
         val ep = source.episodes.getOrNull(index) ?: return
         val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
         val site = siteOf(vod)
-        viewModelScope.launch {
+        run {
             runCatching {
                 val pluginId = vod.pluginId
                 val ready = when {
@@ -535,8 +559,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else -> return@runCatching
                 }
                 nextReady.put(key, ready)
-                com.muselee.harkplayer.player.PluginPlayback.warm(ready)
-                com.muselee.harkplayer.log.AppLog.i("Play", "已提前准备好下一集：$title")
+                if (warm && warmed.add(key)) com.muselee.harkplayer.player.PluginPlayback.warm(ready)
+                com.muselee.harkplayer.log.AppLog.i("Play", "已提前准备好：$title")
             }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) com.muselee.harkplayer.log.AppLog.w("Play", "提前准备下一集失败（到时照常取流）：${e.message}") }
         }
     }
@@ -581,6 +605,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             vod.sources.map { com.muselee.harkplayer.player.PlaybackSession.Line(it.name, it.episodes.map { e -> e.name }) },
             vod.sources.indexOf(source).coerceAtLeast(0), index) { ctx, l, e -> vod.sources.getOrNull(l)?.let { playEpisode(ctx, vod, it, e) } }
         com.muselee.harkplayer.player.PlaybackSession.prefetcher = { l, e -> vod.sources.getOrNull(l)?.let { prefetchEpisode(vod, it, e) } }
+        if (vod.pluginId != null || site?.isSpider == true) prefetchAhead(vod, source, index)
         when {
             vod.pluginId != null -> playPlugin(context, vod, source, index)
             site != null && site.isSpider -> playSpider(context, site, vod, source, index)
