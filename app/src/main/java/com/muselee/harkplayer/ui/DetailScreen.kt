@@ -189,7 +189,8 @@ private fun Children(vod: Vod, loading: Boolean, vm: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         vod.children.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(context, c, full = true) } }
+                // Only a video file goes straight to full screen; a sub-folder opens its list (no black player first).
+                row.forEach { c -> PosterCard(c, Modifier.weight(1f)) { vm.openVod(context, c, full = com.muselee.harkplayer.data.EpisodeNo.isVideoFile(c.name, c.remarks)) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }

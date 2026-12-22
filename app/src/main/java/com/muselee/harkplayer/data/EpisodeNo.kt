@@ -22,6 +22,12 @@ object EpisodeNo {
     }
 
     /** Numbers for every item, in the items' order; null unless all (at least 2) are episodes with distinct numbers. */
+    private val VIDEO_EXT = Regex("""\.(mp4|mkv|avi|mov|m4v|webm|ts|flv|wmv|rmvb|3gp)$""", RegexOption.IGNORE_CASE)
+    private val SIZE = Regex("""^\s*[\d.]+\s*[KMGT]B\s*$""", RegexOption.IGNORE_CASE)
+
+    /** A folder item that is a video file (name ends in a video type, or the plugin shows its size), not a sub-folder. */
+    fun isVideoFile(name: String, remarks: String): Boolean = VIDEO_EXT.containsMatchIn(name.trim()) || SIZE.matches(remarks)
+
     fun all(names: List<String>): List<Int>? {
         if (names.size < 2) return null
         val nums = names.map { of(it) ?: return null }

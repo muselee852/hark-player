@@ -34,4 +34,10 @@ class EpisodeNoTest {
         assertNull(EpisodeNo.all(listOf("第一集.mp4")))
         assertNull(EpisodeNo.all(listOf("第一集.mp4", "第1集.mkv")))
     }
+
+    @Test fun videoFileVersusFolder() {
+        org.junit.Assert.assertTrue(EpisodeNo.isVideoFile("第一集.mp4", "361MB"))
+        org.junit.Assert.assertTrue(EpisodeNo.isVideoFile("Alys", "1.2GB"))
+        org.junit.Assert.assertFalse(EpisodeNo.isVideoFile("每日持续更新", "无视频 · 共3项"))
+    }
 }

@@ -267,6 +267,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMore() {
         val s = _state.value
         if (s.loadingVideos || s.page >= s.pageCount || s.loadError != null) return
+        // While the first load / quiet refresh still runs, don't start page 2 over it (it would be orphaned
+        // and later snap the list back to page 1).
+        if (videoJob?.isActive == true) return
         videoJob = viewModelScope.launch { loadPage(s.page + 1) }
     }
 
@@ -287,6 +290,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.list(site, st.categoryId, page, Filters.extend(st.picked), if (page > 1) st.next else emptyMap()) }
             .onSuccess { result ->
                 _state.update {
+                    // The user moved to another source / 目录 meanwhile: this list is not theirs any more.
+                    if (it.site != site || it.categoryId != st.categoryId) return@update it
                     it.copy(videos = if (page == 1) result.videos else it.videos + result.videos,
                         page = page, pageCount = result.pageCount, loadingVideos = false, next = result.next,
                         filters = if (result.filters.isEmpty()) it.filters else it.filters + result.filters)
@@ -419,7 +424,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         _state.update { it.copy(vodStack = it.vodStack + full) }
                     } else autoPlay(context, full, id)
                 }
-                .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) session.fail("详情加载失败：${e.message}") }
+                .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException && session.isCurrent(id)) session.fail("详情加载失败：${e.message}") }
         }
     }
 
@@ -508,6 +513,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Resume position for the plugin / spider stream being resolved (read once). */
     private var pendingResumeMs = 0L
+    /** The episode being loaded (plugin / spider); a newer tap cancels it. */
+    private var playJob: kotlinx.coroutines.Job? = null
     private fun takeResume(): Long = pendingResumeMs.also { pendingResumeMs = 0 }
 
     /** Episodes made ready ahead: the next 5 get their stream found once one plays; the next one also gets its first bytes ~2 minutes before the end. */
@@ -547,7 +554,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val ep = source.episodes[i]
                 if (ep.playId != null && !nextReady.has(key) && !aheadStreams.has(key)) {
                     kotlinx.coroutines.delay(if (i == index + 1) 120 else 300)
-                    val r = runCatching { com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first() }
+                    val r = runCatching { com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id, background = true).first() }
                     r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
                     if (r.isSuccess) { aheadStreams.put(key, r.getOrThrow()); com.muselee.harkplayer.log.AppLog.i("Play", "已提前找到地址：${vod.name} ${ep.name}") }
                     else { com.muselee.harkplayer.log.AppLog.w("Play", "提前找地址失败，跳过这一集：${r.exceptionOrNull()?.message}"); kotlinx.coroutines.delay(8_000) }
@@ -568,7 +575,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val ready = when {
                     pluginId != null -> {
                         val stream = aheadStreams.take(key)
-                            ?: if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
+                            ?: if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id, background = true).first()
                             else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
                         com.muselee.harkplayer.player.PluginPlayback.prepare(title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
                     }
@@ -598,7 +605,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.muselee.harkplayer.player.PlayTiming.mark("用提前准备好的下一集")
             com.muselee.harkplayer.player.PluginPlayback.launch(context, ready, takeResume()); return
         }
-        viewModelScope.launch {
+        // Read now: a quick second tap must not hand this episode's resume point to the next one.
+        val resumeMs = takeResume()
+        playJob?.cancel() // an older tap still loading must not start after this one
+        playJob = viewModelScope.launch {
             runCatching {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
                 val stream = aheadStreams.take(episodeKey(vod, source, index))
@@ -607,8 +617,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.muselee.harkplayer.player.PlayTiming.mark("插件取流")
                 // The user left the page while the stream was being found: don't pop a player up afterwards.
                 if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
-                com.muselee.harkplayer.player.PluginPlayback.play(context, title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId), startMs = takeResume())
-            }.onFailure { e -> com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } }
+                val ready = com.muselee.harkplayer.player.PluginPlayback.prepare(title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
+                // Checked again after the address/size checks: the user may have left during them.
+                if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
+                com.muselee.harkplayer.player.PluginPlayback.launch(context, ready, resumeMs)
+            }.onFailure { e ->
+                // Only the show still open reports (an old one failing late must not show on the new one).
+                if (e !is kotlinx.coroutines.CancellationException && com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) {
+                    com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") }
+                }
+            }
         }
     }
 
@@ -646,7 +664,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.muselee.harkplayer.player.PlayTiming.mark("用提前准备好的下一集")
             com.muselee.harkplayer.player.PluginPlayback.launch(context, ready, takeResume()); return
         }
-        viewModelScope.launch {
+        val resumeMs = takeResume()
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
             runCatching {
                 val target = com.muselee.harkplayer.spider.Spiders.play(site, source.name, ep.url, _state.value.config?.parses.orEmpty())
                 com.muselee.harkplayer.player.PlayTiming.mark("爬虫取流")
@@ -657,13 +677,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     is com.muselee.harkplayer.spider.PlayTarget.Direct ->
                         if (t.url.startsWith("http://127.0.0.1")) {
                             // The spider's local proxy: content type unknown from the url, so mpv probes it.
-                            com.muselee.harkplayer.player.PlayerLauncher.playlist(context, title, listOf(title), listOf(t.url), 0, mpv = true, headers = t.headers, startMs = takeResume())
+                            com.muselee.harkplayer.player.PlayerLauncher.playlist(context, title, listOf(title), listOf(t.url), 0, mpv = true, headers = t.headers, startMs = resumeMs)
                         } else com.muselee.harkplayer.player.PluginPlayback.play(context, title,
                             com.muselee.harkplayer.plugin.PluginStream(title, t.url, com.muselee.harkplayer.plugin.PluginVideo.format("", t.url), t.headers, null, emptyList()),
-                            null, trusted = true, startMs = takeResume())
+                            null, trusted = true, startMs = resumeMs)
                     is com.muselee.harkplayer.spider.PlayTarget.Parsed -> error("unreachable")
                 }
-            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } } }
+            }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException && com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) { com.muselee.harkplayer.player.PlaybackSession.fail(e.message); _state.update { it.copy(message = "播放失败：${e.message}") } } }
         }
     }
 
