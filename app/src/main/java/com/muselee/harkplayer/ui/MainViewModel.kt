@@ -434,7 +434,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!session.isCurrent(id)) return
         session.info = infoOf(vod)
         val seen = watch.find(WatchEntry.keyOf(vod.siteKey, vod.id))
-        val pick = com.muselee.harkplayer.player.DetailInfo.startPick(vod.sources.map { it.name }, vod.sources.map { it.episodes.size },
+        // A single episode tapped in a folder may bring the whole series: start the episode that was tapped.
+        val tapped = if (seen != null) null else vod.sources.withIndex().firstNotNullOfOrNull { (l, src) ->
+            src.episodes.indexOfFirst { it.name == vod.name }.takeIf { it >= 0 }?.let { l to it } }
+        val pick = tapped ?: com.muselee.harkplayer.player.DetailInfo.startPick(vod.sources.map { it.name }, vod.sources.map { it.episodes.size },
             seen?.sourceName, seen?.episodeIndex)
             ?: run { session.fail("这部没有可播放的地址，可以点「换源」去别的片源找找。"); return }
         playEpisode(context, vod, vod.sources[pick.first], pick.second)
