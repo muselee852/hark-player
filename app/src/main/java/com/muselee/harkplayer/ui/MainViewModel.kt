@@ -435,7 +435,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         session.info = infoOf(vod)
         val seen = watch.find(WatchEntry.keyOf(vod.siteKey, vod.id))
         // A single episode tapped in a folder may bring the whole series: start the episode that was tapped.
-        val tapped = if (seen != null) null else vod.sources.withIndex().firstNotNullOfOrNull { (l, src) ->
+        // Even when history says another episode (it may have been saved by the old wrong start, log 12-22 20:14).
+        val tapped = vod.sources.withIndex().firstNotNullOfOrNull { (l, src) ->
             src.episodes.indexOfFirst { it.name == vod.name }.takeIf { it >= 0 }?.let { l to it } }
         val pick = tapped ?: com.muselee.harkplayer.player.DetailInfo.startPick(vod.sources.map { it.name }, vod.sources.map { it.episodes.size },
             seen?.sourceName, seen?.episodeIndex)
@@ -511,6 +512,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val nextReady = com.muselee.harkplayer.player.PrefetchSlots<com.muselee.harkplayer.player.PluginPlayback.Ready>()
     private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
     private var aheadJob: kotlinx.coroutines.Job? = null
+    private val aheadStreams = com.muselee.harkplayer.player.PrefetchSlots<com.muselee.harkplayer.plugin.PluginStream>()
     private val AHEAD = 5
     private fun episodeKey(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) = "${vod.siteKey}|${vod.id}|${source.name}|$index"
 
@@ -529,10 +531,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun prefetchAhead(vod: Vod, source: com.muselee.harkplayer.data.PlaySource, index: Int) {
         aheadJob?.cancel()
         if (source.episodes.size < 2) return
+        val pluginId = vod.pluginId ?: return
         aheadJob = viewModelScope.launch {
             for (i in index + 1..minOf(index + AHEAD, source.episodes.size - 1)) {
+                val key = episodeKey(vod, source, i)
+                val ep = source.episodes[i]
+                if (ep.playId == null || nextReady.has(key) || aheadStreams.has(key)) continue
                 kotlinx.coroutines.delay(300)
-                if (!nextReady.has(episodeKey(vod, source, i))) prepareAhead(vod, source, i, warm = false)
+                // Only the address: no size check and no proxy, so nothing downloads and the playing episode keeps
+                // all the speed (12-22 20:14: proxies made here started reading ahead and playback fell to 0.1 MB/s).
+                runCatching { com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first() }
+                    .onSuccess { aheadStreams.put(key, it); com.muselee.harkplayer.log.AppLog.i("Play", "已提前找到地址：${vod.name} ${ep.name}") }
+                    .onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e }
             }
         }
     }
@@ -547,8 +557,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val pluginId = vod.pluginId
                 val ready = when {
                     pluginId != null -> {
-                        val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
-                        else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                        val stream = aheadStreams.take(key)
+                            ?: if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
+                            else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
                         com.muselee.harkplayer.player.PluginPlayback.prepare(title, stream, com.muselee.harkplayer.plugin.Plugins.manifest(pluginId))
                     }
                     site != null && site.isSpider -> {
@@ -580,8 +591,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val title = if (source.episodes.size > 1) "${vod.name} ${ep.name}" else vod.name
-                val stream = if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
-                else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
+                val stream = aheadStreams.take(episodeKey(vod, source, index))
+                    ?: if (ep.playId != null) com.muselee.harkplayer.plugin.Plugins.play(pluginId, source.name, ep.playId, vod.id).first()
+                    else com.muselee.harkplayer.plugin.PluginStream(ep.name, ep.url, com.muselee.harkplayer.plugin.PluginVideo.format(ep.format, ep.url), ep.headers, null, emptyList())
                 com.muselee.harkplayer.player.PlayTiming.mark("插件取流")
                 // The user left the page while the stream was being found: don't pop a player up afterwards.
                 if (!com.muselee.harkplayer.player.PlaybackSession.isCurrent(openId)) return@runCatching
