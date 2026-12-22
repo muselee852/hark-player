@@ -382,6 +382,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val vod = if (item.siteKey.isNotEmpty()) item else item.copy(siteKey = st.selectedVod?.siteKey ?: st.site?.key.orEmpty())
         val session = com.muselee.harkplayer.player.PlaybackSession
+        siteOf(vod)?.let { com.muselee.harkplayer.data.DetailMemo.get(com.muselee.harkplayer.data.DetailMemo.key(it.key, vod.id)) }
+            ?.takeIf { it.sources.isEmpty() && it.children.isNotEmpty() }
+            ?.let { folder -> _state.update { it.copy(vodStack = it.vodStack + folder) }; return }
         com.muselee.harkplayer.player.PlayTiming.start("「${vod.name}」")
         val id = session.prepare(infoOf(vod), onFavorite = { toggleFavorite(vod) },
             onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item) })
@@ -393,10 +396,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (memo != null) {
             // Opened before this session: show it at once, refresh quietly for next time.
             com.muselee.harkplayer.player.PlayTiming.mark("详情（已存）")
-            if (memo.sources.isEmpty() && memo.children.isNotEmpty()) {
-                session.dismiss()
-                _state.update { it.copy(vodStack = it.vodStack + memo) }
-            } else autoPlay(context, memo, id)
+            autoPlay(context, memo, id)
             viewModelScope.launch {
                 runCatching { repo.detail(site, vod.id) }.getOrNull()?.let { d ->
                     // A folder the user paged further keeps its longer list.

@@ -96,7 +96,9 @@ object PlayerLauncher {
                 .putExtra(EXTRA_PENDING, true)
                 .putExtra(EXTRA_SESSION, true)
                 .putExtra(EXTRA_SEQ, ++seq)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            // Soft fade like the app's own screens, not the system's sliding page turn.
+            android.app.ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
         )
     }
 

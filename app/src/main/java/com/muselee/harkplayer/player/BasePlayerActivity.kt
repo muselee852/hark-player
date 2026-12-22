@@ -266,7 +266,7 @@ abstract class BasePlayerActivity : ComponentActivity() {
         switchJob = lifecycleScope.launch {
             repeat(120) {
                 delay(500)
-                if (PlaybackSession.dismissed) { finish(); return@launch }
+                if (PlaybackSession.dismissed) { finishQuietly(); return@launch } // a folder: its grid is already under us
                 nav = buildNav() // 线路 / 选集 show as soon as the detail is in
                 PlaybackSession.failure?.let { fail(it); return@launch }
             }
