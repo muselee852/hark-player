@@ -391,6 +391,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.takeIf { it.sources.isEmpty() && it.children.isNotEmpty() }
             ?.let { folder -> _state.update { it.copy(vodStack = it.vodStack + folder) }; return }
         com.muselee.harkplayer.player.PlayTiming.start("「${vod.name}」")
+        aheadJob?.cancel() // the last show's next-episode lookups must not hold the plugin up
         val id = session.prepare(infoOf(vod), onFavorite = { toggleFavorite(vod) },
             onChangeSource = { search(vod.name, sameTitleOnly = true) }, restart = { ctx -> openVod(ctx, item, full) })
         com.muselee.harkplayer.player.PlayerLauncher.pending(context, vod.name, full)
@@ -403,6 +404,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.muselee.harkplayer.player.PlayTiming.mark("详情（已存）")
             autoPlay(context, memo, id)
             viewModelScope.launch {
+                // Later, not now: the plugin does one thing at a time, and this would make the user's play wait.
+                kotlinx.coroutines.delay(20_000)
                 runCatching { repo.detail(site, vod.id) }.getOrNull()?.let { d ->
                     // A folder the user paged further keeps its longer list.
                     val fresh = d.withListHints(vod)
@@ -434,9 +437,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         favoriteKey = WatchEntry.keyOf(vod.siteKey, vod.id))
 
     /** Shows the loaded detail on the player page and plays where the user left off (or episode 1). */
-    private fun autoPlay(context: android.content.Context, vod: Vod, id: Int) {
+    private fun autoPlay(context: android.content.Context, given: Vod, id: Int) {
         val session = com.muselee.harkplayer.player.PlaybackSession
         if (!session.isCurrent(id)) return
+        // Folder series listed 第七集…第一集: play in episode order, so 下一集 goes forward (log 12-22).
+        val vod = given.copy(sources = given.sources.map { s ->
+            com.muselee.harkplayer.data.EpisodeNo.all(s.episodes.map { it.name })?.let { n ->
+                val order = n.indices.sortedBy { n[it] }
+                if (order == n.indices.toList()) s else s.copy(episodes = order.map { s.episodes[it] })
+            } ?: s
+        })
         session.info = infoOf(vod)
         val seen = watch.find(WatchEntry.keyOf(vod.siteKey, vod.id))
         // A single episode tapped in a folder may bring the whole series: start the episode that was tapped.
@@ -550,6 +560,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aheadJob = viewModelScope.launch {
             var i = index + 1
             while (i <= minOf(index + aheadDepth, source.episodes.size - 1)) {
+                // The player was closed: stop, the plugin's one line is the next show's now.
+                if (!com.muselee.harkplayer.player.BasePlayerActivity.onScreen) break
                 val key = episodeKey(vod, source, i)
                 val ep = source.episodes[i]
                 if (ep.playId != null && !nextReady.has(key) && !aheadStreams.has(key)) {
