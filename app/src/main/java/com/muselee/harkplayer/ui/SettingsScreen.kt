@@ -47,7 +47,10 @@ import java.io.File
 fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var cacheTick by remember { mutableIntStateOf(0) }
-    val cacheBytes by produceState(-1L, cacheTick) { value = withContext(Dispatchers.IO) { sizeOf(context.cacheDir) } }
+    val cacheBytes by produceState(-1L, cacheTick) {
+        // Images/http live in cacheDir, videos in BlockCache (external files): the row and 清理 cover both (apksim 12-23: 47.7 MB shown, 85 MB video cache left).
+        value = withContext(Dispatchers.IO) { sizeOf(context.cacheDir) + runCatching { com.muselee.harkplayer.download.BlockCache.usedBytes() }.getOrDefault(0L) }
+    }
     var confirmClear by remember { mutableStateOf(false) }
     var showFailed by remember { mutableStateOf(false) }
     val subs = Settings.urls(state.subscriptionUrl).size
@@ -90,7 +93,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, open: (String) -> Unit, on
 
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("清理缓存") }, text = { Text("删除图片和播放的临时缓存（${mb(cacheBytes.coerceAtLeast(0))}），不影响订阅、历史和收藏。") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; cacheTick++ }) { Text("清理") } },
+        confirmButton = { TextButton(onClick = { confirmClear = false; context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; runCatching { com.muselee.harkplayer.download.BlockCache.clear() }; cacheTick++ }) { Text("清理") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
     if (showFailed) AlertDialog(onDismissRequest = { showFailed = false }, title = { Text("更新失败的插件") },
         text = { Text(u.result?.failed.orEmpty().joinToString("\n") + "\n\n它们继续使用旧版本。") },

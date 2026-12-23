@@ -48,7 +48,7 @@ fun DownloadsScreen(modifier: Modifier) {
     var cache by remember { mutableStateOf<List<BlockCache.Info>>(emptyList()) }
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(refresh) {
-        while (true) { cache = withContext(Dispatchers.IO) { BlockCache.list().sortedByDescending { it.meta.lastUsed } }; delay(3000) }
+        while (true) { cache = withContext(Dispatchers.IO) { BlockCache.list().filter { it.cachedBytes > 0 }.sortedByDescending { it.meta.lastUsed } }; delay(3000) }
     }
     val scope = rememberCoroutineScope()
     fun playCached(t: com.muselee.harkplayer.download.DownloadTask) = scope.launch {

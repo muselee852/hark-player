@@ -27,7 +27,9 @@ data class DetailInfo(
          * short to be a real 简介. A part whose words all appear in an earlier part is dropped.
          */
         fun infoLine(mediaInfo: String, tags: List<String>, episodes: Int, remarks: String, intro: String): String {
-            val parts = (listOf(mediaInfo) + tags + (if (episodes > 1) "${episodes}集" else "") + remarks +
+            // 备注 already says "全1000集"/"共6集": our own "1000集" would only repeat it (apksim run 12-23: "1000集 · 全1000集").
+            val count = if (episodes > 1 && !Regex("(全|共)\\s*$episodes\\s*集").containsMatchIn(remarks)) "${episodes}集" else ""
+            val parts = (listOf(mediaInfo) + tags + count + remarks +
                 (if (isTagLike(intro)) intro else "")).flatMap { it.split('·') }.map { it.trim() }.filter { it.isNotEmpty() }
             val kept = ArrayList<String>()
             for (p in parts) {

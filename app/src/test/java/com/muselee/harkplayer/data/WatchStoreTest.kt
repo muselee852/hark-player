@@ -59,4 +59,12 @@ class WatchStoreTest {
         repeat(5) { i -> list = WatchStore.upsert(list, entry(0).copy(vodId = "v$i"), max = 3) }
         assertEquals(listOf("v4", "v3", "v2"), list.map { it.vodId })
     }
+
+    @Test fun episodeLabelNamesBareNumbers() {
+        val e = entry(0)
+        assertEquals("第1集", e.copy(episodeName = "1").episodeLabel)
+        assertEquals("第3集", e.copy(episodeName = "03").episodeLabel)
+        assertEquals("第2集", e.copy(episodeName = "", episodeIndex = 1).episodeLabel)
+        assertEquals("正片", e.copy(episodeName = "正片").episodeLabel)
+    }
 }

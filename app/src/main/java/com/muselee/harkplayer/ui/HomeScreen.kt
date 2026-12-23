@@ -317,7 +317,7 @@ internal fun HistoryCard(e: WatchEntry, modifier: Modifier = Modifier, onClick: 
             }
         }
         Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-        val ep = e.episodeName.ifBlank { "第${e.episodeIndex + 1}集" }
+        val ep = e.episodeLabel
         Text(if (e.positionMs > 0) "$ep · 看到 ${clock(e.positionMs)}" else ep, maxLines = 1, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

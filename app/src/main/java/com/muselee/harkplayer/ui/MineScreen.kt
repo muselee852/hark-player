@@ -71,7 +71,7 @@ fun MineScreen(vm: MainViewModel, modifier: Modifier, open: (String) -> Unit) {
         ListGroup(null) {
             ListRow(null, "我的收藏", if (favorites.isEmpty()) "" else "${favorites.size} 部") { open(Pages.FAVORITES) }
             ListRow(null, "本地视频") { open(Pages.LOCAL) }
-            ListRow(null, "设置", "订阅、播放器、主题", divider = false) { open(Pages.SETTINGS) }
+            ListRow(null, "设置", "订阅、插件、网盘", divider = false) { open(Pages.SETTINGS) }
         }
     }
 }

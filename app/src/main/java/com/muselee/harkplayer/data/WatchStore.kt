@@ -31,6 +31,15 @@ data class WatchEntry(
     /** 0..1 watched of the current episode; 0 when the length is unknown. */
     val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
+    /** "第3集" for the history card: a bare "1"/"03" name reads as a count (apksim run 12-23 showed "1"). */
+    val episodeLabel: String get() = episodeName.trim().let { n ->
+        when {
+            n.isEmpty() -> "第${episodeIndex + 1}集"
+            n.all { it.isDigit() } -> "第${n.trimStart('0').ifEmpty { "0" }}集"
+            else -> n
+        }
+    }
+
     fun toVod() = Vod(id = vodId, name = name, pic = pic, picHeaders = picHeaders, remarks = remarks, pluginId = pluginId, siteKey = siteKey)
 
     companion object {

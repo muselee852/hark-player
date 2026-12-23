@@ -46,4 +46,11 @@ class DetailInfoTest {
         // A real 简介 stays in its own block, not in the grey line.
         assertEquals("4K", DetailInfo.infoLine("4K", emptyList(), 1, "", "一个关于小偷在纽约最后一次作案的故事，节奏紧凑。"))
     }
+
+    @Test fun infoLineDropsCountWhenRemarksSayIt() {
+        // 12-23 apksim run, 红果短剧: "1000集 · 全1000集 · 8021万热度".
+        assertEquals("全1000集 · 8021万热度", DetailInfo.infoLine("", emptyList(), 1000, "全1000集 · 8021万热度", ""))
+        assertEquals("共 6 集", DetailInfo.infoLine("", emptyList(), 6, "共 6 集", ""))
+        assertEquals("12集 · 全10集", DetailInfo.infoLine("", emptyList(), 12, "全10集", ""))
+    }
 }
