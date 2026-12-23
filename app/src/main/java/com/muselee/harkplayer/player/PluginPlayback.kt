@@ -29,6 +29,16 @@ object PluginPlayback {
     /** What [play] hands to the player. Worked out by [prepare] without opening anything, so the next episode can be ready ahead. */
     class Ready(val name: String, val title: String, val url: String, val mpv: Boolean, val headers: Map<String, String>)
 
+    /** Content keys of encrypted streams by the url the player opens (local proxy url or the stream url); mpv reads them. */
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun keyFor(url: String): String? = keys[url]
+    private fun ready(name: String, title: String, url: String, mpv: Boolean, headers: Map<String, String>, key: String): Ready {
+        if (key.isEmpty()) return Ready(name, title, url, mpv, headers)
+        keys[url] = key
+        // ExoPlayer has no plain-key decryption for these files; mpv does (lavf decryption_key), as 小果影视 plays them.
+        return Ready(name, title, url, true, headers)
+    }
+
     fun launch(context: Context, r: Ready, startMs: Long = 0) =
         PlayerLauncher.playlist(context, r.name, listOf(r.title), listOf(r.url), 0, mpv = r.mpv, headers = r.headers, startMs = startMs)
 
@@ -64,12 +74,12 @@ object PluginPlayback {
         val mpv = PlayerLauncher.prefersMpv(typeHint) || PlayerLauncher.prefersMpv(stream.url)
         if (range == null) {
             AppLog.i(tag, "服务器不支持分段请求，直接播放")
-            return Ready(name, typeHint, stream.url, mpv, stream.headers)
+            return ready(name, typeHint, stream.url, mpv, stream.headers, stream.key)
         }
         // The size from this check is reused, so the proxy does not ask the server a second time before the first bytes.
         val local = ParallelProxy.get(Http.client).register(stream.url, stream.headers, HttpSource(stream.url, stream.headers), name,
             QuarkAccount.tuning(), QuarkAccount.aheadGb.toLong() shl 30, knownSize = range.first, contentType = range.second)
-        return Ready(name, typeHint, local, mpv, emptyMap())
+        return ready(name, typeHint, local, mpv, emptyMap(), stream.key)
     }
 
     /** Whole size and Content-Type when the server answers a Range request (206 with a total), else null. */

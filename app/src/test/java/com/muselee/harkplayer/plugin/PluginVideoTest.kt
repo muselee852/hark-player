@@ -77,4 +77,13 @@ class PluginVideoTest {
         val single = PluginVideo.streams(o("""{"url":"https://v/a.mp4"}"""))
         assertEquals("mp4", single.single().format)
     }
+
+    @Test fun streamKeyIsRead() {
+        // 12-23: 红果短剧 play() gives {url, format:"mp4", key:<32 hex>}; the key was ignored and the encrypted file played as garbage.
+        val s = PluginVideo.streams(o("""{"streams":[{"url":"https://v/a","format":"mp4","key":"0123456789ABCDEF0123456789abcdef"}]}""")).single()
+        assertEquals("0123456789abcdef0123456789abcdef", s.key)
+        assertEquals(emptyList<String>(), s.unsupported)
+        val bad = PluginVideo.streams(o("""{"url":"https://v/a","key":{"type":"aes"}}""")).single()
+        assertEquals("", bad.key); assertEquals(listOf("key"), bad.unsupported)
+    }
 }

@@ -17,7 +17,9 @@ import kotlinx.serialization.json.longOrNull
 data class PluginStream(val name: String, val url: String, val format: String, val headers: Map<String, String>,
                         val expiresAt: Long?, val unsupported: List<String>,
                         /** Whole file size in bytes when the plugin knows it (PikPak does): the app then skips its own size check. */
-                        val size: Long = -1)
+                        val size: Long = -1,
+                        /** CENC content key, 32 hex chars (红果短剧): the file is encrypted and only mpv (decryption_key) plays it. */
+                        val key: String = "")
 
 /** Maps idj1 video / shortdrama / live results onto the app's models. Pure: no I/O. */
 object PluginVideo {
@@ -76,9 +78,14 @@ object PluginVideo {
         val u = url(st.s("url")) ?: return@mapNotNull null
         PluginStream(st.s("name"), u, format(st.s("format"), u), headers(st["headers"]),
             (st["expiresAt"] as? JsonPrimitive)?.longOrNull,
-            listOf("proxy", "hlsManifest", "hls", "key").filter { st[it] != null && st[it] !is kotlinx.serialization.json.JsonNull },
-            st.s("size").toLongOrNull()?.takeIf { it > 0 } ?: -1)
+            listOf("proxy", "hlsManifest", "hls", "key").filter { st[it] != null && st[it] !is kotlinx.serialization.json.JsonNull }
+                .filterNot { it == "key" && contentKey(st) != null },
+            st.s("size").toLongOrNull()?.takeIf { it > 0 } ?: -1,
+            contentKey(st).orEmpty())
     }
+
+    /** A plain 16-byte hex `key` (what 红果短剧 returns); any other shape stays unsupported. */
+    private fun contentKey(st: JsonObject): String? = st.s("key").trim().lowercase().takeIf { Regex("[0-9a-f]{32}").matches(it) }
 
     /** Declared format, else guessed from the url; "m3u8" is "hls". */
     fun format(declared: String, url: String): String {

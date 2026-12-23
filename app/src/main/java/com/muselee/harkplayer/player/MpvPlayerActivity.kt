@@ -167,6 +167,8 @@ class MpvPlayerActivity : BasePlayerActivity(), MPVLib.EventObserver, SurfaceHol
         // "start" applies to every loadfile, so it is used once for the handover position and then cleared.
         mpv.setPropertyString("start", if (startMs > 0) "+${startMs / 1000.0}" else "none")
         startMs = 0
+        // Encrypted plugin files (红果短剧) carry their key; every other file clears it so it never leaks to the next one.
+        runCatching { mpv.setPropertyString("demuxer-lavf-o", PluginPlayback.keyFor(urls[i])?.let { "decryption_key=$it" } ?: "") }
         mpv.setPropertyBoolean("pause", false)
         // Each file decides again: back to the normal path until this one is known to be 4K / HDR.
         pictureSub = false
